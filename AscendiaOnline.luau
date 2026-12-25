@@ -1153,6 +1153,7 @@ local d=game:GetService("HttpService")
 local e={}
 e.__index=e
 e.ScriptPath="AscendiaOnline/AscendiaOnline.luau"
+e.ScriptUrl="https://raw.githubusercontent.com/C14220191/AscendiaOnlineScript/main/AscendiaOnline.luau"
 local f=[[
 if game.GameId ~= %d or getgenv().AscendiaBooting then return end
 getgenv().AscendiaBooting = true
@@ -1176,7 +1177,19 @@ while os.clock() - since < 5 do
 end
 getgenv().AscendiaBooting = nil
 getgenv().AscendiaResume = game:GetService("HttpService"):JSONDecode(%q)
-loadstring(readfile(%q), "AscendiaOnline")()
+local path, url = %q, %q
+local source = isfile and readfile and isfile(path) and readfile(path)
+for _ = 1, 3 do -- unduhan bisa gagal sesaat setelah pindah server
+	if source then break end
+	local ok, body = pcall(game.HttpGet, game, url)
+	source = ok and body
+	if not source then task.wait(3) end
+end
+if not source then
+	getgenv().AscendiaResume = nil
+	return warn("[Ascendia] could not download the script to resume")
+end
+loadstring(source, "AscendiaOnline")()
 ]]
 function e.new(g,h,i)
 local self=setmetatable({
@@ -1188,7 +1201,7 @@ end)
 return self
 end
 function e:CanResume()
-return queue_on_teleport~=nil and isfile~=nil and readfile~=nil and isfile(e.ScriptPath)
+return queue_on_teleport~=nil
 end
 function e:AntiAfk()
 return self.Game.Player:GetAttribute("AutoRejoin")==true
@@ -1202,7 +1215,7 @@ return"Last teleport failed"
 elseif not self:AntiAfk()then
 return"Anti AFK is off: Roblox kicks after 20 idle minutes"
 elseif self.Settings.Resume and not self:CanResume()then
-return"Rejoins at 17 idle minutes, but cannot resume: put the script at workspace/"..e.ScriptPath
+return"Rejoins at 17 idle minutes, but cannot resume: this executor has no queue_on_teleport"
 end
 return"Rejoins at 17 idle minutes"..(self.Settings.Resume and", then resumes features"or"")
 end
@@ -1211,7 +1224,7 @@ self.Failed=h==Enum.TeleportState.Failed
 if not self.Failed and not self.Queued and self.Settings.Resume and self:CanResume()then
 self.Queued=true
 local i=d:JSONEncode(self.Capture())
-queue_on_teleport(f:format(game.GameId,i,e.ScriptPath))
+queue_on_teleport(f:format(game.GameId,i,e.ScriptPath,e.ScriptUrl))
 end
 end
 function e:Destroy()
@@ -1225,9 +1238,8 @@ local e={}
 local f={
 {"setthreadidentity","the script may not start"},
 {"fireproximityprompt","dungeon doors, the Hades gate and some visit quests will not work"},
-{"readfile","choices are not remembered, no resume after rejoin"},
+{"readfile","choices are not remembered"},
 {"writefile","choices are not saved"},
-{"isfile","no resume after rejoin"},
 {"isfolder","choices are not saved"},
 {"makefolder","choices are not saved"},
 {"queue_on_teleport","no resume after rejoin"},
