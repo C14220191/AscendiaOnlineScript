@@ -33,6 +33,7 @@ self.Weapon=self:Load(k.WeaponController)
 self.Skills=self:Load(k.Skills)
 self.Forge=self:Load(k.Forge)
 self.Stand=self:Load(k.Stand)
+self.Menu=self:Load(k.Menu)
 self.Settings=self:Load(k.Settings)
 self.Cinematic=self:Load(k.Cinematic)
 self.State=self:Load(l.StateService)
@@ -1232,6 +1233,358 @@ self.Connection:Disconnect()
 end
 return e
 end
+a["Core/Performance"]=function()
+local d=game:GetService("Lighting")
+local e=game:GetService("RunService")
+local f={}
+f.__index=f
+local g=1500
+local h={Enabled=false}
+local i={Enabled=false,Transparency=NumberSequence.new(1)}
+local j={
+HideEffects={
+ParticleEmitter={Enabled=false,Lifetime=NumberRange.new(0)},
+Trail=i,Beam=i,
+Smoke=h,Fire=h,Sparkles=h,
+Explosion={Visible=false},
+BloomEffect=h,BlurEffect=h,SunRaysEffect=h,DepthOfFieldEffect=h,ColorCorrectionEffect=h,
+},
+NoShadows={
+PointLight=h,SpotLight=h,SurfaceLight=h,
+Lighting={GlobalShadows=false},
+Part={CastShadow=false},
+},
+SimpleMaterials={
+Part={Material=Enum.Material.SmoothPlastic,Reflectance=0},
+Terrain={WaterWaveSize=0,WaterWaveSpeed=0,WaterReflectance=0},
+},
+HideTextures={
+Decal={Transparency=1},Texture={Transparency=1},
+},
+}
+function f.new(k)
+local self=setmetatable({Settings=k,Saved={},Connections={},Fps=0,Running=true},f)
+for _,n in{workspace,d}do
+table.insert(self.Connections,n.DescendantAdded:Connect(function(o)
+for p in self.Saved do
+self:Change(p,o)
+end
+end))
+table.insert(self.Connections,n.DescendantRemoving:Connect(function(o)
+self:Forget(o)
+end))
+end
+local m,n=0,os.clock()
+table.insert(self.Connections,e.Heartbeat:Connect(function()
+m+=1
+if os.clock()-n>=1 then
+self.Fps=math.round(m/(os.clock()-n))
+m,n=0,os.clock()
+end
+end))
+return self
+end
+function f:Change(l,m)
+local n,o=j[l],self.Saved[l]
+local p=n[m.ClassName]or m:IsA("BasePart")and m.ClassName~="Terrain"and n.Part
+if not p or o[m]then
+return
+end
+local q={}
+o[m]=q
+for r,s in p do
+q[r]=m[r]
+m[r]=s
+end
+end
+local function k(l,m)
+for n,o in m do
+l[n]=o
+end
+end
+function f:Forget(m)
+for _,o in self.Saved do
+local p=o[m]
+if p then
+o[m]=nil
+k(m,p)
+end
+end
+end
+function f:Enable(m)
+local n={}
+self.Saved[m]=n
+self:Change(m,d)
+task.spawn(function()
+for _,p in{workspace,d}do
+for q,r in p:GetDescendants()do
+if q%g==0 then
+task.wait()
+end
+if self.Saved[m]~=n then
+return
+end
+if r:IsDescendantOf(p)then
+self:Change(m,r)
+end
+end
+end
+end)
+end
+function f:Disable(m)
+local n=self.Saved[m]
+self.Saved[m]=nil
+for o,p in n do
+k(o,p)
+end
+end
+function f:Apply()
+if not self.Running then
+return
+end
+for m in j do
+if self.Settings[m]and not self.Saved[m]then
+self:Enable(m)
+elseif not self.Settings[m]and self.Saved[m]then
+self:Disable(m)
+end
+end
+self:LimitFps(self.Settings.LimitFps and self.Settings.MaxFps or nil)
+self:SetRendering(not self.Settings.NoRendering)
+end
+function f:LimitFps(m)
+if not setfpscap or m==self.Limit then
+return
+end
+if not self.Limit then
+self.OriginalFps=getfpscap and getfpscap()or 60
+end
+self.Limit=m
+setfpscap(m or self.OriginalFps)
+end
+function f:SetRendering(m)
+if m~=not self.Dark then
+self.Dark=not m
+e:Set3dRenderingEnabled(m)
+end
+end
+function f:Status()
+local m=("FPS: %d"):format(self.Fps)
+if not setfpscap then
+return m.."  |  This executor cannot limit FPS"
+end
+return m..(self.Limit and("  |  Limit: %d"):format(self.Limit)or"")
+end
+function f:Destroy()
+self.Running=false
+for _,n in self.Connections do
+n:Disconnect()
+end
+for m in table.clone(self.Saved)do
+self:Disable(m)
+end
+self:LimitFps(nil)
+self:SetRendering(true)
+end
+return f
+end
+a["Core/Codes"]=function()
+local d=game:GetService("HttpService")
+local e=game:GetService("ReplicatedStorage")
+local f={}
+f.__index=f
+f.ListUrl="https://raw.githubusercontent.com/C14220191/AscendiaOnlineScript/main/codes.json"
+local g=2.5
+local h=10
+local i=3
+local j=120
+local k=1800
+function f.new(l,m,n,o)
+local self=setmetatable({
+Game=l,Data=m,Settings=n,OnExpired=o,
+List={},Results={},Running=true,Busy=false,NextCheck=0,Message="Not checked yet",
+},f)
+task.spawn(function()
+while self.Running do
+if self.Settings.Auto and os.clock()>=self.NextCheck then
+self:RedeemAll()
+end
+task.wait(1)
+end
+end)
+return self
+end
+function f:FromGame()
+local m={}
+local n=e.Modules.Data:FindFirstChild("UpdateLog")
+local o,p=pcall(function()
+return n and self.Game:Load(n)
+end)
+for _,r in o and p and p.Entries or{}do
+for _,t in r.Sections or{}do
+for _,v in(t.Title=="Codes"or t.Title=="Code")and t.Lines or{}do
+local w,x=v:match("^(%w+) %- (.+)$")
+if w then
+local y=x:lower()
+table.insert(m,{Code=w,Reward=x,Boost=y:find("hour")~=nil or y:find("minute")~=nil})
+end
+end
+end
+end
+return m
+end
+function f:FromOnline()
+local m,n=pcall(function()
+return d:JSONDecode(game:HttpGet(f.ListUrl))
+end)
+self.Offline=not m or typeof(n)~="table"
+return self.Offline and{}or n
+end
+function f:Refresh()
+local m,n={},{}
+for _,p in{self:FromOnline(),self:FromGame()}do
+for _,r in p do
+local s=typeof(r)=="table"and typeof(r.Code)=="string"and r.Code:upper()
+if s and not n[s]then
+n[s]=true
+table.insert(m,{Code=s,Reward=tostring(r.Reward or"unknown reward"),Boost=r.Boost==true,Expired=r.Expired==true})
+end
+end
+end
+self.List=m
+end
+function f:IsRedeemed(m)
+return self.Data:Node("RedeemedCodes",m)~=nil
+end
+function f:IsExpired(m)
+return m.Expired or table.find(self.Settings.Expired,m.Code)~=nil
+end
+function f:Pending()
+local m,n={},0
+for _,p in self.List do
+if not self:IsExpired(p)and not self:IsRedeemed(p.Code)and not self.Results[p.Code]then
+if p.Boost and not self.Settings.IncludeBoosts then
+n+=1
+else
+table.insert(m,p)
+end
+end
+end
+return m,n
+end
+function f:Send(m)
+local n=nil
+self.Game:Call(self.Game.Settings.Redeem,m,function(o,p)
+n={Ok=o==true,Message=tostring(p or(o and"Redeemed"or"Not valid"))}
+end)
+local o=os.clock()+h
+while self.Running and not n and os.clock()<o do
+task.wait(0.1)
+end
+if not n or n.Message:find("reach the server")then
+return nil,"No answer from the server"
+end
+return n.Ok,n.Message
+end
+local function l(m,n)
+if m~=false then
+return nil
+elseif n:find("Slow down")then
+return g*2
+elseif n:find("Too many tries")then
+return math.min((tonumber(n:match("(%d+)s"))or 60)+1,j)
+end
+return nil
+end
+function f:Redeem(n)
+local o,p=self:Send(n.Code)
+for _=2,i do
+local r=l(o,p)
+if not r or not self.Running then
+break
+end
+if r>g*2 then
+self.Message=("Too many tries, continuing in %ds"):format(r)
+end
+local s=os.clock()+r
+while self.Running and os.clock()<s do
+task.wait(0.5)
+end
+if self.Running then
+o,p=self:Send(n.Code)
+end
+end
+if o==nil or l(o,p)then
+return false
+end
+if not o and p:find("expired")then
+table.insert(self.Settings.Expired,n.Code)
+self.OnExpired()
+end
+self.Results[n.Code]={Ok=o,Text=o and n.Reward or p}
+return o
+end
+function f:RedeemAll()
+if self.Busy then
+return
+end
+self.Busy=true
+self.NextCheck=os.clock()+k
+local n,o=pcall(function()
+self.Message="Loading the code list..."
+self:Refresh()
+local n,o=self:Pending(),0
+for p,q in n do
+if not self.Running then
+return
+end
+self.Message=("Trying %s (%d/%d)"):format(q.Code,p,#n)
+if self:Redeem(q)then
+o+=1
+end
+task.wait(g)
+end
+self.Message=#self.List==0 and"Could not load the code list"
+or#n==0 and"No new codes"or("Done: %d new rewards"):format(o)
+end)
+if not n then
+self.Message="Error: "..tostring(o)
+warn("[Ascendia] codes:",o)
+end
+self.Busy=false
+end
+function f:Status()
+local n,o,p={"Status: "..self.Message},0,0
+for _,r in self.List do
+if self:IsRedeemed(r.Code)then
+o+=1
+elseif self:IsExpired(r)then
+p+=1
+end
+end
+local _,r=self:Pending()
+if#self.List>0 then
+table.insert(n,("%d known codes: %d used on this account, %d expired"):format(#self.List,o,p))
+end
+if self.Offline then
+table.insert(n,"Online code list unavailable, using only the codes listed in the game")
+end
+if r>0 then
+table.insert(n,("%d timed boosts skipped"):format(r))
+end
+for _,t in self.List do
+local u=self.Results[t.Code]
+if u then
+table.insert(n,("%s: %s"):format(t.Code,u.Text))
+end
+end
+return table.concat(n,"\n")
+end
+function f:Destroy()
+self.Running=false
+end
+return f
+end
 a["Core/Support"]=function()
 local d=game:GetService("StarterGui")
 local e={}
@@ -1242,6 +1595,7 @@ local f={
 {"writefile","choices are not saved"},
 {"isfolder","choices are not saved"},
 {"makefolder","choices are not saved"},
+{"setfpscap","the FPS limit will not work"},
 {"queue_on_teleport","no resume after rejoin"},
 }
 function e.Status()
@@ -1691,6 +2045,7 @@ self.Game=k
 self.Mover=l
 self.Settings=m
 self.Enabled=false
+self.Lesson=false
 self.Active={}
 self.Parries,self.Evades=0,0
 self.NextParry=0
@@ -1815,7 +2170,7 @@ return s and(q*i).Magnitude+s+f
 end
 local p={BoarRush=1,RushTell=0.7,DiveLine=1.2}
 function e:OnEffect(r)
-if not self.Enabled or typeof(r)~="table"or r.Pvp then
+if not(self.Enabled or self.Lesson)or typeof(r)~="table"or r.Pvp then
 return
 end
 local s=r.Model
@@ -1848,7 +2203,7 @@ local x=w.Mob.Parent and w.Mob:FindFirstChildOfClass("Humanoid")
 local y=w.Mob:FindFirstChild("HumanoidRootPart")
 if not x or x.Health<=0 or not y or u>w.HitAt+w.Linger then
 table.remove(self.Active,v)
-elseif r and s and self.Enabled then
+elseif r and s and(self.Enabled or self.Lesson)then
 local z=w.Shape.Contains(t.Position)
 if z or e.InReach(w,t.Position)then
 self:React(w,t,u,z)
@@ -1862,7 +2217,7 @@ return q.Reach~=nil and not q.Unparryable and s~=nil
 and((s.Position-r)*i).Magnitude<=q.Reach
 end
 function e:CanParry(r)
-if r.Unparryable or self.Settings.Mode=="Evade only"then
+if r.Unparryable or self.Settings.Mode=="Evade only"and not self.Lesson then
 return false
 end
 if r.Parried then
@@ -2274,73 +2629,81 @@ end
 a["Combat/Loot"]=function()
 local d={}
 d.__index=d
-local e=4
-function d.new(f,g,h)
-local self=setmetatable({Game=f,Mover=g,Travel=h,Drops={},Fails=setmetatable({},{__mode="k"}),Skip=setmetatable({},{__mode="k"})},d)
-self.Unhook=f:OnEffect(function(j)
-if typeof(j)~="table"then
+local e=7
+local f=30
+local g=4
+function d.new(h,i,j)
+local self=setmetatable({Game=h,Mover=i,Travel=j,Drops={},Fails=setmetatable({},{__mode="k"}),Skip=setmetatable({},{__mode="k"})},d)
+self.Unhook=h:OnEffect(function(l)
+if typeof(l)~="table"then
 return
 end
-if j.Request=="ItemDrop"and j.OwnerId==f.Player.UserId and typeof(j.Land)=="Vector3"then
-self.Drops[j.Id]={
-Position=j.Land,
-ReadyAt=os.clock()+(j.FlightTime or 0.5),
-ExpiresAt=os.clock()+(j.UnclaimedTime or 30),
+if l.Request=="ItemDrop"and l.OwnerId==h.Player.UserId and typeof(l.Land)=="Vector3"then
+self.Drops[l.Id]={
+Position=l.Land,
+ReadyAt=os.clock()+(l.FlightTime or 0.5),
+ExpiresAt=os.clock()+(l.UnclaimedTime or 30),
 }
-elseif j.Request=="ItemClaim"or j.Request=="ItemExpire"then
-if j.Id then
-self.Drops[j.Id]=nil
+elseif l.Request=="ItemClaim"or l.Request=="ItemExpire"then
+if l.Id then
+self.Drops[l.Id]=nil
 end
 end
 end)
 return self
 end
-function d:CollectDrops(g)
+function d:CollectDrops(i)
 task.wait(0.3)
-for h,i in table.clone(self.Drops)do
-if not g()then
+for j,k in table.clone(self.Drops)do
+if not i()then
 return
 end
-if os.clock()<i.ExpiresAt and self.Drops[h]and self.Mover:DistanceTo(i.Position)<80 then
-self.Mover:MoveTo(i.Position,g)
-local j=math.max(os.clock(),i.ReadyAt)+0.8
-while g()and self.Drops[h]and os.clock()<j do
+if os.clock()<k.ExpiresAt and self.Drops[j]and self.Mover:DistanceTo(k.Position)<80 then
+self.Mover:MoveTo(k.Position,i)
+local l=math.max(os.clock(),k.ReadyAt)+0.8
+while i()and self.Drops[j]and os.clock()<l do
 task.wait()
 end
 end
-self.Drops[h]=nil
+self.Drops[j]=nil
 end
 end
 function d:Chests()
-local g={}
-local h=workspace:FindFirstChild("QuestChests")
-for _,j in h and h:GetChildren()or{}do
-if j:GetAttribute("ChestId")
-and j:GetAttribute("OwnerUserId")==self.Game.Player.UserId
-and not j:GetAttribute("OpenedAt")
-and(self.Skip[j]or 0)<os.clock()then
-table.insert(g,j)
+local i={}
+local j=workspace:FindFirstChild("QuestChests")
+for _,l in j and j:GetChildren()or{}do
+if l:GetAttribute("ChestId")
+and l:GetAttribute("OwnerUserId")==self.Game.Player.UserId
+and not l:GetAttribute("OpenedAt")
+and(self.Skip[l]or 0)<os.clock()then
+table.insert(i,l)
 end
 end
-return g
+return i
 end
 function d:HasChest()
 return#self:Chests()>0
 end
-function d:OpenChests(g)
-for _,i in self:Chests()do
-if g()and self.Travel:GoTo(i:GetPivot().Position,5,g,e)then
-for _=1,5 do
-if not g()or not i.Parent or i:GetAttribute("OpenedAt")then
-break
+function d:OpenChests(i)
+for _,k in self:Chests()do
+local l=k:GetPivot().Position
+local function m()
+return i()and self.Game:Character()and k.Parent and not k:GetAttribute("OpenedAt")
 end
-self.Game:Request("QuestChest",{Id=i:GetAttribute("ChestId")})
-task.wait(0.4)
+local n=m()and self.Travel:GoTo(l,5,i,g)
+local o="could not get close"
+if n or self.Mover:DistanceTo(l)<=e then
+local p=os.clock()+f
+while m()and os.clock()<p do
+local q=self.Game:Request("QuestChest",{Id=k:GetAttribute("ChestId")})
+o=q.message
+task.wait(q.ok and 0.4 or 0.8)
 end
 end
-if i.Parent and not i:GetAttribute("OpenedAt")then
-self.Fails[i]=(self.Fails[i]or 0)+1
-self.Skip[i]=os.clock()+5*3^math.min(self.Fails[i],3)
+if m()then
+self.Fails[k]=(self.Fails[k]or 0)+1
+self.Skip[k]=os.clock()+5*3^math.min(self.Fails[k],3)
+warn("[Ascendia] chest not opened:",k:GetAttribute("QuestName"),o)
 end
 end
 end
@@ -2414,6 +2777,11 @@ function e:Step(g)
 error("Step is not implemented")
 end
 function e:TakeBody(g)
+if not self.RunsTutorial and self.App.Tutorial:Blocks()then
+self:SetStatus(self.App.MainQuest.Enabled and"Waiting for the tutorial to finish"or"Turn on Auto Main Quest to finish the tutorial first")
+task.wait(1)
+return false
+end
 if self.App.Body.Holder~=self then
 self:SetStatus("Waiting for another feature...")
 end
@@ -2546,9 +2914,20 @@ task.wait(0.1)
 end
 return q()
 end
+function f:PressNext()
+local r=self.App.Game.Player.PlayerGui:FindFirstChild("DaveDialogue")
+local s=r and r.Enabled and r:FindFirstChild("Box")
+local t=s and s:FindFirstChild("Choices")
+local u=t and t:FindFirstChild("Next")
+if u and u.Visible and firesignal and os.clock()>=(self.NextPressAt or 0)then
+self.NextPressAt=os.clock()+0.8
+firesignal(u.Activated)
+end
+end
 function f:WaitScene(r)
 local s=self.App.Game.Cinematic
 return p(function()
+self:PressNext()
 return not self.App.Game:Call(s.Playing)
 end,k,r)
 end
@@ -3198,17 +3577,16 @@ local m=l.World:Forge()
 if not m then
 error("No forge found on this floor")
 end
-while k()and(l.Game.Player:GetAttribute("CombatUntil")or 0)>l.Game:Now()do
-self:SetStatus("Waiting to leave combat...")
-task.wait(0.3)
-end
-if l.Game.Forge.Near then
-return k()
-end
+if not l.Game.Forge.Near then
 l.Travel:GoTo(m,f,k)
 local n=os.clock()+2
 while k()and not l.Game.Forge.Near and os.clock()<n do
 task.wait(0.1)
+end
+end
+while k()and l.Game.Forge.Near and(l.Game.Player:GetAttribute("CombatUntil")or 0)>l.Game:Now()do
+self:SetStatus("Waiting to leave combat...")
+task.wait(0.3)
 end
 return k()and l.Game.Forge.Near
 end
@@ -3400,6 +3778,7 @@ end
 a["Features/AutoMainQuest"]=function()
 local d=c("Features/Feature")
 local e=d.extend("Auto Main Quest",1.5)
+e.RunsTutorial=true
 local f=Vector3.new(2227,16.65,837.9)
 local g=180
 local h=24
@@ -3416,11 +3795,9 @@ function e:Stage()
 local j=self.App
 local k=j.Game.Onboarding
 local l=j.Quest.Visitor
-local m=j.Game.Player:GetAttribute("GuideStep")
-for _,o in k.Steps do
-if o.Id==m then
-return nil,("Finish the tutorial first (step: %s)"):format(m)
-end
+local m=j.Tutorial:Next()
+if m then
+return"FollowTutorial",m
 end
 for _,o in{"FindLazyDave","FindDaveSpot","WardenAttune","ReturnToGate"}do
 if self:IsActive(o)and l:Ready(o)and not(o=="ReturnToGate"and not self:Flag("LazyDown"))then
@@ -3451,6 +3828,10 @@ if(workspace:GetAttribute("Floor")or 1)~=1 then
 self:Stop("The main story is on Floor 1")
 return
 end
+if self.App.Loot:HasChest()then
+self:TakeBody(j)
+return 0.3
+end
 local k,l=self:Stage()
 if not k then
 self:SetStatus(l)
@@ -3463,6 +3844,9 @@ if self:TakeBody(j)and self.App.Game:Character()then
 self[k](self,self:UntilChest(j),l)
 end
 return 0.3
+end
+function e:FollowTutorial(j,k)
+self.App.Tutorial:Run(k,self,j)
 end
 function e:Visit(j,k)
 local l=self.App.Game.Quests.Definitions[k]
@@ -3513,6 +3897,7 @@ n=true
 m=os.clock()+g
 self:SetStatus("Watching Orvyn's scene")
 end
+k.Quest.Visitor:PressNext()
 task.wait(0.2)
 end
 k.Quest.Visitor:WaitScene(j)
@@ -3567,6 +3952,265 @@ end
 return 0.5
 end
 return e
+end
+a["Quest/Tutorial"]=function()
+local d=game:GetService("VirtualInputManager")
+local e=game:GetService("PathfindingService")
+local f=c("Features/AutoCraft")
+local g={}
+g.__index=g
+local h="LeatherArmor"
+local i=12
+local j=600
+local k=12
+local l=Vector3.new(1,0,1)
+function g.new(m)
+return setmetatable({App=m,Story=m.Game.Onboarding,WorkedAt={}},g)
+end
+function g:Current()
+if(workspace:GetAttribute("Floor")or 1)~=1 then
+return nil
+end
+local n=self.App.Game.Player:GetAttribute("GuideStep")
+if n=="Offer"or n=="RevealChest"then
+return{Id=n}
+elseif n=="Wait"and self.App.Data:Value("","Equipment","WeaponId")==""then
+return{Id="ChooseWeapon"}
+end
+for _,p in self.Story.Steps do
+if p.Id==n then
+return p
+end
+end
+return nil
+end
+function g:Blocks()
+local n=self:Current()
+return n~=nil and not n.Free and not self:GaveUp(n.Id)
+end
+function g:GaveUp(n)
+local o=self.WorkedAt[n]
+return n~="ChooseWeapon"and o~=nil and os.clock()-o>j
+end
+function g:Active(n)
+return self.App.Game.Player:GetAttribute("GuideStep")==n
+end
+function g:Next()
+local n=self:Current()
+if not n or self:GaveUp(n.Id)then
+return nil
+end
+if n.Id=="Gather"or n.Id=="ShieldForge"then
+if self.App.Craft:Plan(self.Story.Shield)=="Skip"then
+return nil
+end
+end
+return n.Id
+end
+function g:Run(n,o,p)
+self.WorkedAt[n]=self.WorkedAt[n]or os.clock()
+if n=="ChooseWeapon"then
+o:SetStatus("Choose your starting weapon first")
+task.wait(1)
+return
+end
+o:SetStatus("Tutorial: %s",n)
+local function q()
+return p()and self:Active(n)
+end
+local r=self[n]
+if r then
+r(self,o,q)
+end
+self:WaitUntil(function()
+return not self:Active(n)
+end,1.5,p)
+end
+function g:WaitUntil(n,o,p)
+local q=os.clock()+o
+while p()and not n()and os.clock()<q do
+task.wait(0.1)
+end
+return n()
+end
+function g:Offer()
+self.App.Game:Request("Guide",{Action="Play"})
+end
+function g:Board(_,o)
+self.App.Travel:GoTo(self.Story.Places.Board,i,o)
+end
+function g:Take(n,o)
+local p=self.App
+if not p.Travel:GoTo(self.Story.Places.Board,i,o)then
+return
+end
+for _,r in n do
+if o()and p.Data:ActiveQuests()[r]==nil then
+p.Quest:Take(r)
+task.wait(0.4)
+end
+end
+end
+function g:TakeQuests(_,o)
+self:Take(self.Story.BoardQuests.TakeQuests,o)
+end
+function g:BoarTrouble(_,o)
+self:Take(self.Story.BoardQuests.BoarTrouble,o)
+end
+function g:Pin(n)
+for _,p in n do
+self.App.Game:Request("Quests",{Action="Pin",Id=p,Pinned=true})
+end
+end
+function g:PinQuests()
+self:Pin(self.Story.BoardQuests.TakeQuests)
+end
+function g:PinBoar()
+self:Pin(self.Story.BoardQuests.BoarTrouble)
+end
+function g:CloseMenu(n)
+local o=self.App.Game
+if not o.Menu.IsOpen then
+o:Call(o.Menu.Open)
+task.wait(0.5)
+end
+if n()then
+o:Call(o.Menu.Close)
+end
+end
+function g:CloseBoard(_,o)
+self:CloseMenu(o)
+end
+function g:CloseForge(_,o)
+self:CloseMenu(o)
+end
+function g:DrawWeapon(_,o)
+local p=self.App.Game
+if p:HasState("WeaponEquipped")then
+p:Call(p.Weapon.Unequip)
+task.wait(1)
+end
+self:WaitUntil(function()
+return self.App.Fighter:EnsureWeapon()
+end,4,o)
+end
+function g:PressKey(n,o)
+local p=self.App.Game.Player:GetAttribute(n)
+local q=Enum.KeyCode[typeof(p)=="string"and p~=""and p or o]
+d:SendKeyEvent(true,q,false,game)
+task.wait(0.05)
+d:SendKeyEvent(false,q,false,game)
+end
+function g:Sprint(_,o)
+local p,q,r=self.App.Game:Character()
+local s=e:CreatePath()
+s:ComputeAsync(r.Position,self.Story.Places.Slimes)
+local t=os.clock()+k
+local u=0
+for v,w in s:GetWaypoints()do
+if v>1 then
+local x=os.clock()+2
+q:MoveTo(w.Position)
+q.Jump=w.Action==Enum.PathWaypointAction.Jump
+while o()and os.clock()<math.min(t,x)
+and((r.Position-w.Position)*l).Magnitude>3 do
+task.wait(0.05)
+if not p:GetAttribute("Sprinting")and os.clock()-u>2 then
+u=os.clock()
+self:PressKey("SprintKey","LeftShift")
+end
+end
+end
+if not o()or os.clock()>=t then
+break
+end
+end
+q:MoveTo(r.Position)
+if p:GetAttribute("Sprinting")then
+self:PressKey("SprintKey","LeftShift")
+end
+end
+function g:Dodge()
+self:PressKey("DodgeKey","F")
+task.wait(1.5)
+end
+function g:Parry(n,o)
+local p=self.App
+local q={[self.Story.Foes.Parry]=true}
+local r=p.World:NearestMob(q)
+if not r then
+n:Patrol(q,"Tutorial",o)
+return
+end
+p.Fighter:EnsureWeapon()
+p.Threats.Lesson=true
+p.Mover:Follow(function()
+return p.Fighter:AttackCFrame(r,6)
+end)
+self:WaitUntil(function()
+return p.Fighter:NeedsRest()or not r.Parent or not p.Game:Character()
+end,15,o)
+p.Mover:Stop()
+p.Threats.Lesson=false
+n:ReadyToFight(o)
+end
+function g:Slimes(n,o)
+n:Hunt({[self.Story.Foes.Slimes]=true},"Tutorial",o)
+end
+function g:Boars(n,o)
+n:Hunt({[self.Story.Foes.BoarTrouble]=true},"Tutorial",o)
+end
+function g:Blacksmith(n,o)
+n:GoToForge(o)
+end
+function g:ShieldSmith(n,o)
+n:GoToForge(o)
+end
+function g:Forge(n,o,p)
+if not o:GoToForge(p)then
+return
+end
+local q=self.App.Game:ForgeRequest({Action="Craft",Id=n})
+if not q.ok then
+o:SetStatus("Tutorial: forge refused: %s",tostring(q.message))
+task.wait(2)
+end
+end
+function g:Craft(n,o)
+self:Forge(h,n,o)
+end
+function g:Equip()
+for _,o in self.App.Data:Gear("Armors")do
+if o.ItemId==h then
+self.App.Game:Request("Inventory",{Action="EquipArmor",Id=o.Id})
+return
+end
+end
+end
+function g:Reveal(_,o)
+local p=self.App
+for _,r in{self.Story.RevealPathPoint,self.Story.RevealSpot,self.Story.Places.Boars}do
+if o()then
+p.Travel:GoTo(r,0,o)
+p.Quest.Visitor:WaitScene(o)
+task.wait(0.5)
+end
+end
+end
+function g:RevealChest(_,o)
+self.App.Quest.Visitor:WaitScene(o)
+end
+function g:Gather(n,o)
+local p=self.Story.Shield
+local q,r,s=self.App.Craft:Plan(p)
+if q=="Farm"or q=="Buy"then
+f[q](n,p,o,r,s)
+elseif q=="Craft"then
+self:Forge(p,n,o)
+end
+end
+g.ShieldForge=g.Gather
+return g
 end
 a["Features/AutoFarm"]=function()
 local d=c("Features/Feature")
@@ -4303,6 +4947,8 @@ Upgrade="rbxassetid://10709768939",
 Merge="rbxassetid://10734909540",
 Dismantle="rbxassetid://10747362241",
 Reroll="rbxassetid://10734933222",
+Codes="rbxassetid://10734943448",
+Performance="rbxassetid://10709768939",
 Session="rbxassetid://10734950309",
 Chevron="rbxassetid://10709790948",
 },
@@ -4829,40 +5475,43 @@ local m=c("Core/Arena")
 local n=c("Core/Underworld")
 local o=c("Core/Breath")
 local p=c("Core/Session")
-local q=c("Core/Support")
-local r=c("Core/Tower")
-local s=c("Core/Sanctuary")
-local t=c("Combat/Threats")
-local u=c("Combat/Fighter")
-local v=c("Combat/SkillUser")
-local w=c("Combat/Loot")
-local x=c("Features/AutoQuest")
-local y=c("Features/AutoCraft")
-local z=c("Features/AutoEquip")
-local A=c("Features/AutoMainQuest")
-local B=c("Features/AutoBeacon")
-local C=c("Features/AutoFarm")
-local D=c("Features/AutoTower")
-local E=c("Features/AutoSanctuary")
-local F=c("Features/AutoWorldBoss")
-local G=c("Features/ForgeFeature")
-local H=c("Features/AutoUpgrade")
-local I=c("Features/AutoMerge")
-local J=c("Features/AutoDismantle")
-local K=c("Features/AutoReroll")
-local L=c("UI/Window")
-local M=getgenv()
-if M.AscendiaOnline then
-M.AscendiaOnline:Destroy()
+local q=c("Core/Performance")
+local r=c("Core/Codes")
+local s=c("Core/Support")
+local t=c("Core/Tower")
+local u=c("Core/Sanctuary")
+local v=c("Combat/Threats")
+local w=c("Combat/Fighter")
+local x=c("Combat/SkillUser")
+local y=c("Combat/Loot")
+local z=c("Features/AutoQuest")
+local A=c("Features/AutoCraft")
+local B=c("Features/AutoEquip")
+local C=c("Features/AutoMainQuest")
+local D=c("Features/AutoBeacon")
+local E=c("Quest/Tutorial")
+local F=c("Features/AutoFarm")
+local G=c("Features/AutoTower")
+local H=c("Features/AutoSanctuary")
+local I=c("Features/AutoWorldBoss")
+local J=c("Features/ForgeFeature")
+local K=c("Features/AutoUpgrade")
+local L=c("Features/AutoMerge")
+local M=c("Features/AutoDismantle")
+local N=c("Features/AutoReroll")
+local O=c("UI/Window")
+local P=getgenv()
+if P.AscendiaOnline then
+P.AscendiaOnline:Destroy()
 end
-local N={}
-N.__index=N
-function N.new()
-local self=setmetatable({Running=true},N)
+local Q={}
+Q.__index=Q
+function Q.new()
+local self=setmetatable({Running=true},Q)
 self.Config=f.new()
 self.CombatSettings=self.Config:Section("Combat",{
-Mode=t.Modes[1],Speed=45,RetreatPercent=35,ResumePercent=95,
-AttackStyle=v.Styles[1],Skills={},StaminaReserve=20,AvoidContested=true,
+Mode=v.Modes[1],Speed=45,RetreatPercent=35,ResumePercent=95,
+AttackStyle=x.Styles[1],Skills={},StaminaReserve=20,AvoidContested=true,
 })
 self.Game=d.new()
 self.Data=e.new(self.Game)
@@ -4870,299 +5519,333 @@ self.Body=g.new()
 self.Mover=h.new(self.Game,self.CombatSettings)
 self.Arena=(workspace:GetAttribute("Floor")==3 and n or m).new(self.Game,self.Mover)
 self.Breath=o.new(self.Game,self.Body,self.Mover)
-local P=workspace:GetAttribute("Floor")==2
-self.Tower=(P and s or r).new(self.Game,self.Mover)
+local S=workspace:GetAttribute("Floor")==2
+self.Tower=(S and u or t).new(self.Game,self.Mover)
 self.Gates=k.new(self.Game)
 self.World=i.new(self.Game,self.CombatSettings,self.Arena,self.Tower,self.Gates)
 self.Places=j.new(self.Game,self.Config,self.Gates)
 self.Travel=l.new(self.Game,self.Data,self.Mover,self.World,self.Places,
 self.Config:Section("Travel",{FastTravel=true,AutoHome=true}))
-self.Threats=t.new(self.Game,self.Mover,self.CombatSettings)
-self.SkillUser=v.new(self.Game,self.Data,self.Threats,self.CombatSettings)
-self.Fighter=u.new(self.Game,self.Data,self.Mover,self.CombatSettings,self.SkillUser)
-self.Loot=w.new(self.Game,self.Mover,self.Travel)
-self.Quest=x.new(self,self.Config:Section("Quest",{
-Tiers={"F","C"},MaxQuests=3,Goal=x.Goals[1],
+self.Threats=v.new(self.Game,self.Mover,self.CombatSettings)
+self.SkillUser=x.new(self.Game,self.Data,self.Threats,self.CombatSettings)
+self.Fighter=w.new(self.Game,self.Data,self.Mover,self.CombatSettings,self.SkillUser)
+self.Loot=y.new(self.Game,self.Mover,self.Travel)
+self.Quest=z.new(self,self.Config:Section("Quest",{
+Tiers={"F","C"},MaxQuests=3,Goal=z.Goals[1],
 LevelTolerance=0,Minibosses=false,CancelBlocked=false,
 }))
-self.Craft=y.new(self,self.Config:Section("Craft",{
+self.Craft=A.new(self,self.Config:Section("Craft",{
 Items={},Amount=1,BuyMaterials=true,FarmBosses=false,LevelTolerance=0,
 }))
-self.Upgrade=H.new(self,self.Config:Section("Upgrade",{
+self.Upgrade=K.new(self,self.Config:Section("Upgrade",{
 Weapons={},Attempts=1,TargetLevel=5,KeepMarks=0,
 }))
-self.Merge=I.new(self,self.Config:Section("Merge",{Weapons={},Times=1,TargetMerge=2}))
-self.Dismantle=J.new(self,self.Config:Section("Dismantle",{
+self.Merge=L.new(self,self.Config:Section("Merge",{Weapons={},Times=1,TargetMerge=2}))
+self.Dismantle=M.new(self,self.Config:Section("Dismantle",{
 Weapons={},Rarities={},MaxQuality=50,MaxLevel=0,Times=1,KeepMarks=0,
 }))
-self.Reroll=K.new(self,self.Config:Section("Reroll",{
+self.Reroll=N.new(self,self.Config:Section("Reroll",{
 Weapons={},Attempts=1,TargetQuality=90,KeepCrowns=0,
 }))
-self.Equip=z.new(self,self.Config:Section("Equip",{
+self.Equip=B.new(self,self.Config:Section("Equip",{
 Weapon=true,Armor=true,Accessories=true,
-Classes={},AllowBows=false,AccessoryGoal=z.AccessoryGoals[1],
+Classes={},AllowBows=false,AccessoryGoal=B.AccessoryGoals[1],
 }))
-f.Choice(self.CombatSettings,"Mode",t.Modes)
-f.Choice(self.CombatSettings,"AttackStyle",v.Styles)
-f.Choice(self.Quest.Settings,"Goal",x.Goals)
-f.Choice(self.Equip.Settings,"AccessoryGoal",z.AccessoryGoals)
-self.MainQuest=A.new(self,{})
-self.Beacon=B.new(self,{})
-self.Farm=C.new(self,self.Config:Section("Farm",{Mobs={},KillLimit=0}))
-local Q=P and E or D
-self.TowerRun=Q.new(self,self.Config:Section(P and"Sanctuary"or"Tower",{
-Bosses=table.clone(Q.Bosses),Enemies=table.clone(Q.Enemies),KillLimit=0,AttuneGate=false,
+f.Choice(self.CombatSettings,"Mode",v.Modes)
+f.Choice(self.CombatSettings,"AttackStyle",x.Styles)
+f.Choice(self.Quest.Settings,"Goal",z.Goals)
+f.Choice(self.Equip.Settings,"AccessoryGoal",B.AccessoryGoals)
+self.Tutorial=E.new(self)
+self.MainQuest=C.new(self,{})
+self.Beacon=D.new(self,{})
+self.Farm=F.new(self,self.Config:Section("Farm",{Mobs={},KillLimit=0}))
+local T=S and H or G
+self.TowerRun=T.new(self,self.Config:Section(S and"Sanctuary"or"Tower",{
+Bosses=table.clone(T.Bosses),Enemies=table.clone(T.Enemies),KillLimit=0,AttuneGate=false,
 }))
-self.WorldBoss=F.new(self,self.Config:Section("WorldBoss",{MinLevel=60,LeaveWhenCredited=false}))
+self.WorldBoss=I.new(self,self.Config:Section("WorldBoss",{MinLevel=60,LeaveWhenCredited=false}))
 self.Features={self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Quest,self.Craft,self.Upgrade,self.Merge,self.Dismantle,self.Reroll}
 self.Session=p.new(self.Game,self.Config:Section("Session",{Resume=true}),function()
 return self:Capture()
 end)
+self.Codes=r.new(self.Game,self.Data,self.Config:Section("Codes",{Auto=false,IncludeBoosts=false,Expired={}}),function()
+self.Config:Save()
+end)
+self.Performance=q.new(self.Config:Section("Performance",{
+LimitFps=false,MaxFps=30,HideEffects=false,NoShadows=false,
+SimpleMaterials=false,HideTextures=false,NoRendering=false,
+}))
 self:BuildWindow()
+self.Performance:Apply()
 return self
 end
-function N:Capture()
-local P={}
-for _,R in{self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Quest}do
-if R.Enabled then
-table.insert(P,R.Name)
+function Q:Capture()
+local S={}
+for _,U in{self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Quest}do
+if U.Enabled then
+table.insert(S,U.Name)
 end
 end
-return{Features=P,Parry=self.Threats.Enabled,FarmCount=self.Farm.Count or 0,TowerCount=self.TowerRun.Count or 0}
+return{Features=S,Parry=self.Threats.Enabled,FarmCount=self.Farm.Count or 0,TowerCount=self.TowerRun.Count or 0}
 end
-function N:Resume(P)
-if P.Parry then
+function Q:Resume(S)
+if S.Parry then
 self.Threats:SetEnabled(true)
 self.RenderParry(true)
 end
-for _,R in self.Features do
-if table.find(P.Features,R.Name)then
-R:Start()
+for _,U in self.Features do
+if table.find(S.Features,U.Name)then
+U:Start()
 end
 end
 if self.Farm.Enabled then
-self.Farm.Count=P.FarmCount
+self.Farm.Count=S.FarmCount
 end
 if self.TowerRun.Enabled then
-self.TowerRun.Count=P.TowerCount
+self.TowerRun.Count=S.TowerCount
 end
 end
-local function O(P,Q)
+local function R(S,T)
 return function()
-local R={}
-for _,T in P do
-table.insert(R,{Value=T,Text=Q and Q(T)or T})
+local U={}
+for _,W in S do
+table.insert(U,{Value=W,Text=T and T(W)or W})
 end
-return R
+return U
 end
 end
-function N:FeatureSwitch(Q)
-Q.OnChanged=self.Window:Switch(Q.Name,false,function(R)
-if R then
-Q:Start()
+function Q:FeatureSwitch(T)
+T.OnChanged=self.Window:Switch(T.Name,false,function(U)
+if U then
+T:Start()
 else
-Q:Stop()
+T:Stop()
 end
 end)
 self.Window:Status(function()
-return"Status: "..Q.Status
+return"Status: "..T.Status
 end)
 end
-function N:BossTimers()
-local Q={}
-for _,S in self.World:Bosses()do
-local T=self.Game:MobData(S.Id)
-table.insert(Q,("%s Lv %d: %s"):format(T and T.displayName or S.Id,S.Level,
-S.Ready and"alive"or S.Seconds>0 and("respawns in %ds"):format(S.Seconds)or"not here"))
+function Q:BossTimers()
+local T={}
+for _,V in self.World:Bosses()do
+local W=self.Game:MobData(V.Id)
+table.insert(T,("%s Lv %d: %s"):format(W and W.displayName or V.Id,V.Level,
+V.Ready and"alive"or V.Seconds>0 and("respawns in %ds"):format(V.Seconds)or"not here"))
 end
-return#Q>0 and table.concat(Q,"\n")or"No boss in reach"
+return#T>0 and table.concat(T,"\n")or"No boss in reach"
 end
-function N:BuildTowerPage(Q)
+function Q:BuildTowerPage(T)
 self:FeatureSwitch(self.TowerRun)
-Q:Status(function()
+T:Status(function()
 return self.TowerRun:BossStatus()
 end)
-local R=self.TowerRun.Settings
-local function S(T)
-local U=self.Game:MobData(T)
-return("%s  Lv %d"):format(U.displayName or T,U.level or 0)
+local U=self.TowerRun.Settings
+local function V(W)
+local X=self.Game:MobData(W)
+return("%s  Lv %d"):format(X.displayName or W,X.level or 0)
 end
-Q:Dropdown("Bosses",R,"Bosses",O(self.TowerRun.Bosses,S),true)
-Q:Dropdown("Also fight",R,"Enemies",O(self.TowerRun.Enemies,S),true)
-Q:Number("Stop after boss kills (0 = never)",R,"KillLimit",0,100000)
-Q:Toggle("Attune World Gate after "..self.TowerRun.FinalBoss,R,"AttuneGate")
+T:Dropdown("Bosses",U,"Bosses",R(self.TowerRun.Bosses,V),true)
+T:Dropdown("Also fight",U,"Enemies",R(self.TowerRun.Enemies,V),true)
+T:Number("Stop after boss kills (0 = never)",U,"KillLimit",0,100000)
+T:Toggle("Attune World Gate after "..self.TowerRun.FinalBoss,U,"AttuneGate")
 end
-function N:BuildWindow()
-local Q=L.new("Ascendia Online",function()
+function Q:BuildWindow()
+local T=O.new("Ascendia Online",function()
 self:Destroy()
 end,function()
 self.Config:Save()
+self.Performance:Apply()
 end)
-self.Window=Q
-local function R()
-return G.WeaponOptions(self)
+self.Window=T
+local function U()
+return J.WeaponOptions(self)
 end
-Q:Page("Quest")
+T:Page("Quest")
 self:FeatureSwitch(self.MainQuest)
 self:FeatureSwitch(self.Quest)
-local S=self.Quest.Settings
-Q:Dropdown("Quest rarity",S,"Tiers",O(x.Tiers,function(T)
-return x.TierLabel(self,T)
+local V=self.Quest.Settings
+T:Dropdown("Quest rarity",V,"Tiers",R(z.Tiers,function(W)
+return z.TierLabel(self,W)
 end),true)
-Q:Dropdown("Best value by",S,"Goal",O(x.Goals))
-Q:Number("Quests at once",S,"MaxQuests",1,3)
-Q:Number("Levels above mine",S,"LevelTolerance",0,50)
-Q:Toggle("Include miniboss quests",S,"Minibosses")
-Q:Toggle("Cancel impossible quests",S,"CancelBlocked")
-Q:Button("Active quests","Cancel all",function()
+T:Dropdown("Best value by",V,"Goal",R(z.Goals))
+T:Number("Quests at once",V,"MaxQuests",1,3)
+T:Number("Levels above mine",V,"LevelTolerance",0,50)
+T:Toggle("Include miniboss quests",V,"Minibosses")
+T:Toggle("Cancel impossible quests",V,"CancelBlocked")
+T:Button("Active quests","Cancel all",function()
 self.Quest:CancelAll()
 end,true)
-Q:Title("Travel")
+T:Title("Travel")
 self:FeatureSwitch(self.Beacon)
-Q:Toggle("Fast travel (free trips only)",self.Travel.Settings,"FastTravel")
-Q:Toggle("Set spawn at quest beacon",self.Travel.Settings,"AutoHome")
-Q:Page("Farm")
+T:Toggle("Fast travel (free trips only)",self.Travel.Settings,"FastTravel")
+T:Toggle("Set spawn at quest beacon",self.Travel.Settings,"AutoHome")
+T:Page("Farm")
 self:FeatureSwitch(self.Farm)
-local T=self.Farm.Settings
-Q:Dropdown("Mobs",T,"Mobs",function()
-return C.Options(self)
+local W=self.Farm.Settings
+T:Dropdown("Mobs",W,"Mobs",function()
+return F.Options(self)
 end,true)
-Q:Number("Stop after kills (0 = never)",T,"KillLimit",0,100000)
-Q:Title("World boss")
+T:Number("Stop after kills (0 = never)",W,"KillLimit",0,100000)
+T:Title("World boss")
 self:FeatureSwitch(self.WorldBoss)
-Q:Number("Join from my level",self.WorldBoss.Settings,"MinLevel",1,200)
-Q:Toggle("Leave once reward is secured",self.WorldBoss.Settings,"LeaveWhenCredited")
-Q:Title("Boss timers")
-Q:Status(function()
+T:Number("Join from my level",self.WorldBoss.Settings,"MinLevel",1,200)
+T:Toggle("Leave once reward is secured",self.WorldBoss.Settings,"LeaveWhenCredited")
+T:Title("Boss timers")
+T:Status(function()
 return self:BossTimers()
 end)
-Q:Page("Tower")
+T:Page("Tower")
 if workspace:GetAttribute("Floor")==3 then
-Q:Status(function()
+T:Status(function()
 return"The Last Sun Dungeon (Lv 145+) and the Hades Dungeon (Lv 164+) are not automated yet."
 end)
 else
-self:BuildTowerPage(Q)
+self:BuildTowerPage(T)
 end
-Q:Page("Combat")
-local U=self.CombatSettings
-self.RenderParry=Q:Switch("Auto Parry / Evade",false,function(V)
-self.Threats:SetEnabled(V)
+T:Page("Combat")
+local X=self.CombatSettings
+self.RenderParry=T:Switch("Auto Parry / Evade",false,function(Y)
+self.Threats:SetEnabled(Y)
 end)
-Q:Status(function()
+T:Status(function()
 return("Parries: %d  |  Evades: %d  |  Skills: %d  |  Kills: %d"):format(
 self.Threats.Parries,self.Threats.Evades,self.SkillUser.Casts,self.Fighter.Kills)
 end)
-Q:Dropdown("Attack style",U,"AttackStyle",O(v.Styles))
-Q:Dropdown("Skills to use",U,"Skills",function()
+T:Dropdown("Attack style",X,"AttackStyle",R(x.Styles))
+T:Dropdown("Skills to use",X,"Skills",function()
 return self.SkillUser:Options()
 end,true,"All")
-Q:Number("Keep stamina for parry %",U,"StaminaReserve",0,90)
-Q:Dropdown("Defense mode",U,"Mode",O(t.Modes))
-Q:Number("Move speed",U,"Speed",16,120)
-Q:Number("Retreat below HP %",U,"RetreatPercent",0,80)
-Q:Number("Resume at HP %",U,"ResumePercent",40,100)
-Q:Toggle("Avoid other players' mobs",U,"AvoidContested")
-Q:Page("Equip")
+T:Number("Keep stamina for parry %",X,"StaminaReserve",0,90)
+T:Dropdown("Defense mode",X,"Mode",R(v.Modes))
+T:Number("Move speed",X,"Speed",16,120)
+T:Number("Retreat below HP %",X,"RetreatPercent",0,80)
+T:Number("Resume at HP %",X,"ResumePercent",40,100)
+T:Toggle("Avoid other players' mobs",X,"AvoidContested")
+T:Page("Equip")
 self:FeatureSwitch(self.Equip)
-local V=self.Equip.Settings
-Q:Toggle("Weapon",V,"Weapon")
-Q:Toggle("Armor",V,"Armor")
-Q:Toggle("Accessories",V,"Accessories")
-Q:Dropdown("Weapon types",V,"Classes",function()
-return z.ClassOptions(self)
+local Y=self.Equip.Settings
+T:Toggle("Weapon",Y,"Weapon")
+T:Toggle("Armor",Y,"Armor")
+T:Toggle("Accessories",Y,"Accessories")
+T:Dropdown("Weapon types",Y,"Classes",function()
+return B.ClassOptions(self)
 end,true,"All")
-Q:Toggle("Allow bows (needs arrows)",V,"AllowBows")
-Q:Dropdown("Accessory priority",V,"AccessoryGoal",O(z.AccessoryGoals))
-Q:Page("Craft")
+T:Toggle("Allow bows (needs arrows)",Y,"AllowBows")
+T:Dropdown("Accessory priority",Y,"AccessoryGoal",R(B.AccessoryGoals))
+T:Page("Craft")
 self:FeatureSwitch(self.Craft)
-local W=self.Craft.Settings
-Q:Dropdown("Items",W,"Items",function()
-return y.Options(self)
+local Z=self.Craft.Settings
+T:Dropdown("Items",Z,"Items",function()
+return A.Options(self)
 end,true)
-Q:Number("Amount per item",W,"Amount",1,100)
-Q:Toggle("Buy materials at merchant",W,"BuyMaterials")
-Q:Toggle("Allow boss farming",W,"FarmBosses")
-Q:Number("Mob levels above mine",W,"LevelTolerance",0,50)
-Q:Page("Upgrade")
+T:Number("Amount per item",Z,"Amount",1,100)
+T:Toggle("Buy materials at merchant",Z,"BuyMaterials")
+T:Toggle("Allow boss farming",Z,"FarmBosses")
+T:Number("Mob levels above mine",Z,"LevelTolerance",0,50)
+T:Page("Upgrade")
 self:FeatureSwitch(self.Upgrade)
-local X=self.Upgrade.Settings
-Q:Dropdown("Weapons",X,"Weapons",R,true)
-Q:Number("Attempts per weapon",X,"Attempts",1,500)
-Q:Number("Stop at level +",X,"TargetLevel",1,self.Game.Upgrades.MaxLevel)
-Q:Number("Keep at least (Marks)",X,"KeepMarks",0,10000000)
-Q:Page("Merge")
+local aa=self.Upgrade.Settings
+T:Dropdown("Weapons",aa,"Weapons",U,true)
+T:Number("Attempts per weapon",aa,"Attempts",1,500)
+T:Number("Stop at level +",aa,"TargetLevel",1,self.Game.Upgrades.MaxLevel)
+T:Number("Keep at least (Marks)",aa,"KeepMarks",0,10000000)
+T:Page("Merge")
 self:FeatureSwitch(self.Merge)
-local Y=self.Merge.Settings
-Q:Dropdown("Base weapons",Y,"Weapons",R,true)
-Q:Number("Number of merges",Y,"Times",1,100)
-Q:Number("Stop at merge tier",Y,"TargetMerge",1,self.Game.Upgrades.MaxMerge)
-Q:Page("Dismantle")
+local ab=self.Merge.Settings
+T:Dropdown("Base weapons",ab,"Weapons",U,true)
+T:Number("Number of merges",ab,"Times",1,100)
+T:Number("Stop at merge tier",ab,"TargetMerge",1,self.Game.Upgrades.MaxMerge)
+T:Page("Dismantle")
 self:FeatureSwitch(self.Dismantle)
-local Z=self.Dismantle.Settings
-Q:Status(function()
+local ac=self.Dismantle.Settings
+T:Status(function()
 return"Permanent! Will destroy: "..self.Dismantle:Preview()
 end)
-Q:Dropdown("Specific weapons",Z,"Weapons",R,true)
-Q:Dropdown("Or by rarity",Z,"Rarities",O(self.Game.Rarities.Order),true)
-Q:Number("By rarity: max quality %",Z,"MaxQuality",0,100)
-Q:Number("By rarity: max level +",Z,"MaxLevel",0,20)
-Q:Number("How many",Z,"Times",1,500)
-Q:Number("Keep at least (Marks)",Z,"KeepMarks",0,10000000)
-Q:Page("Reroll")
+T:Dropdown("Specific weapons",ac,"Weapons",U,true)
+T:Dropdown("Or by rarity",ac,"Rarities",R(self.Game.Rarities.Order),true)
+T:Number("By rarity: max quality %",ac,"MaxQuality",0,100)
+T:Number("By rarity: max level +",ac,"MaxLevel",0,20)
+T:Number("How many",ac,"Times",1,500)
+T:Number("Keep at least (Marks)",ac,"KeepMarks",0,10000000)
+T:Page("Reroll")
 self:FeatureSwitch(self.Reroll)
-local aa=self.Reroll.Settings
-Q:Dropdown("Weapons",aa,"Weapons",R,true)
-Q:Number("Attempts per weapon",aa,"Attempts",1,500)
-Q:Number("Target quality %",aa,"TargetQuality",1,100)
-Q:Number("Keep at least (Crowns)",aa,"KeepCrowns",0,1000000)
-Q:Page("Session")
-Q:Status(q.Status)
-local ab=self.Session
-local ac=Q:Switch("Anti AFK (rejoin before idle kick)",ab:AntiAfk(),function(ac)
-ab:SetAntiAfk(ac)
+local ad=self.Reroll.Settings
+T:Dropdown("Weapons",ad,"Weapons",U,true)
+T:Number("Attempts per weapon",ad,"Attempts",1,500)
+T:Number("Target quality %",ad,"TargetQuality",1,100)
+T:Number("Keep at least (Crowns)",ad,"KeepCrowns",0,1000000)
+T:Page("Codes")
+local ae=self.Codes
+T:Toggle("Redeem new codes automatically",ae.Settings,"Auto")
+T:Toggle("Include timed boosts (start at once)",ae.Settings,"IncludeBoosts")
+T:Button("Unused codes","Redeem all",function()
+task.spawn(ae.RedeemAll,ae)
 end)
-Q:Connect(self.Game.Player:GetAttributeChangedSignal("AutoRejoin"),function()
-ac(ab:AntiAfk())
+T:Status(function()
+return ae:Status()
 end)
-Q:Toggle("Resume features after rejoin",ab.Settings,"Resume")
-Q:Status(function()
-return"Status: "..ab:Status()
+T:Page("Performance")
+local af=self.Performance
+T:Status(function()
+return af:Status()
+end)
+T:Toggle("Limit FPS",af.Settings,"LimitFps")
+T:Number("Max FPS",af.Settings,"MaxFps",15,120)
+T:Toggle("Hide effects and particles",af.Settings,"HideEffects")
+T:Toggle("No shadows and lights",af.Settings,"NoShadows")
+T:Toggle("Plain materials",af.Settings,"SimpleMaterials")
+T:Toggle("Hide textures and decals",af.Settings,"HideTextures")
+T:Toggle("Turn off 3D view (for AFK)",af.Settings,"NoRendering")
+T:Page("Session")
+T:Status(s.Status)
+local ag=self.Session
+local ah=T:Switch("Anti AFK (rejoin before idle kick)",ag:AntiAfk(),function(ah)
+ag:SetAntiAfk(ah)
+end)
+T:Connect(self.Game.Player:GetAttributeChangedSignal("AutoRejoin"),function()
+ah(ag:AntiAfk())
+end)
+T:Toggle("Resume features after rejoin",ag.Settings,"Resume")
+T:Status(function()
+return"Status: "..ag:Status()
 end)
 task.spawn(function()
 while self.Running do
-Q:Refresh()
+T:Refresh()
 task.wait(0.3)
 end
 end)
 end
-function N:Destroy()
+function Q:Destroy()
 if not self.Running then
 return
 end
 self.Running=false
-for _,R in self.Features do
-R:Stop()
+for _,U in self.Features do
+U:Stop()
 end
 self.WorldBoss:Destroy()
 self.Threats:Destroy()
 self.Breath:Destroy()
 self.Session:Destroy()
+self.Performance:Destroy()
+self.Codes:Destroy()
 self.Tower:Destroy()
 self.Loot:Destroy()
 self.Mover:Destroy()
 self.Window:Destroy()
-M.AscendiaOnline=nil
+P.AscendiaOnline=nil
 end
-local P,Q=pcall(N.new)
-if not P then
-q.Notify("Could not start: "..tostring(Q))
+local S,T=pcall(Q.new)
+if not S then
+s.Notify("Could not start: "..tostring(T))
 return
 end
-M.AscendiaOnline=Q
-if M.AscendiaResume then
-M.AscendiaOnline:Resume(M.AscendiaResume)
-M.AscendiaResume=nil
+P.AscendiaOnline=T
+if P.AscendiaResume then
+P.AscendiaOnline:Resume(P.AscendiaResume)
+P.AscendiaResume=nil
 end
 print("[Ascendia] ready")
 end
