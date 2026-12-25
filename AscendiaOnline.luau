@@ -416,10 +416,30 @@ function e:GroundY(l,m)
 m=m or 12
 self:UpdateGround()
 local n=workspace:Raycast(l+Vector3.new(0,m,0),Vector3.new(0,-48-m,0),self.Ray)
-if n then
+if n and not self:IsCarried(n.Instance)then
 return n.Position.Y+f,n.Instance
 end
 return nil
+end
+function e:IsCarried(l)
+local _,_,o=self.Game:Character()
+local p=o and o.AssemblyRootPart
+return p~=nil and l.AssemblyRootPart==p
+end
+function e:UpdateSeat(l)
+local m=l and l:FindFirstChildOfClass("Humanoid")
+if m and l:GetAttribute("Mounted")~=true then
+if self.NoSeat~=m then
+self.NoSeat=m
+m:SetStateEnabled(Enum.HumanoidStateType.Seated,false)
+end
+if m.Sit then
+m.Sit=false
+end
+elseif self.NoSeat then
+self.NoSeat:SetStateEnabled(Enum.HumanoidStateType.Seated,true)
+self.NoSeat=nil
+end
 end
 function e:TravelY(l,m,n)
 local o=math.min(l.Y,m)
@@ -478,7 +498,8 @@ end
 l.AssemblyLinearVelocity=Vector3.zero
 end
 function e:UpdateCollision()
-local l=self:IsMoving()and self.Game:Character()
+local l=self:IsMoving()and self.Game:Character()or nil
+self:UpdateSeat(l)
 if l then
 for _,n in l:GetChildren()do
 if n:IsA("BasePart")and n.CanCollide then
@@ -1641,182 +1662,188 @@ local h=480
 local i={entry=true,path=true,junction=true,exit=true,arrival=true,hall=true,boss=true}
 local j=9
 local k=26
-function d.new(l,m)
-local self=setmetatable({Game=l,Mover=m,Notice=nil},d)
-local o=game:GetService("ReplicatedStorage"):FindFirstChild("DungeonNotice")
-if o then
-self.Connection=o.OnClientEvent:Connect(function(p)
-self.Notice=tostring(p)
+local l=3
+function d.new(m,n)
+local self=setmetatable({Game=m,Mover=n,Notice=nil},d)
+local p=game:GetService("ReplicatedStorage"):FindFirstChild("DungeonNotice")
+if p then
+self.Connection=p.OnClientEvent:Connect(function(q)
+self.Notice=tostring(q)
 end)
 end
 return self
 end
-function d:Contains(m)
+function d:Contains(n)
 return(workspace:GetAttribute("Floor")or 1)==1
-and m.X>=f.X and m.X<=g.X
-and m.Z>=f.Y and m.Z<=g.Y
+and n.X>=f.X and n.X<=g.X
+and n.Z>=f.Y and n.Z<=g.Y
 end
 function d:Inside()
 return self.Game.Player:GetAttribute("InDungeon")==e
 end
 function d:InLower()
-local _,_,o=self.Game:Character()
-return o~=nil and self:Contains(o.Position)and o.Position.Y<h
+local _,_,p=self.Game:Character()
+return p~=nil and self:Contains(p.Position)and p.Position.Y<h
 end
 function d:Map()
-local _,_,o=self.Game:Character()
-local p=workspace:FindFirstChild("Dungeons")
-local q,r=nil,math.huge
-for _,t in p and o and p:GetChildren()or{}do
-if t.Name:find(e,1,true)then
-local u=(t:GetPivot().Position-o.Position).Magnitude
-if u<r then
-q,r=t,u
+local _,_,p=self.Game:Character()
+local q=workspace:FindFirstChild("Dungeons")
+local r,s=nil,math.huge
+for _,u in q and p and q:GetChildren()or{}do
+if u.Name:find(e,1,true)then
+local v=(u:GetPivot().Position-p.Position).Magnitude
+if v<s then
+r,s=u,v
 end
+end
+end
+return r
+end
+local function m(n,o)
+local p={}
+for _,r in o and o:GetChildren()or{}do
+local s=tonumber(r.Name:match("^(%d+)_"))
+if s and r:IsA("Model")and i[r:GetAttribute("Role")]then
+table.insert(p,{Number=s,Position=r:GetPivot().Position})
+end
+end
+table.sort(p,function(q,r)
+return q.Number<r.Number
+end)
+for _,r in p do
+table.insert(n,r.Position)
+end
+end
+function d:Route()
+local o,p=self:Map(),{}
+if not o then
+return p
+end
+if not self:InLower()then
+m(p,o:FindFirstChild("Maze"))
+return p
+end
+local q=o:FindFirstChild("MossGallery")
+m(p,q)
+local r=q and q:FindFirstChild("Descent")
+for s=1,j do
+local t=r and r:FindFirstChild("Landing"..s,true)
+local u=t and t:FindFirstChild("Collide_1",true)
+if u then
+table.insert(p,u.Position+Vector3.new(0,1,0))
+end
+end
+local s=q and q:FindFirstChild("BossHollow")
+if s then
+local t=s:GetPivot().Position
+table.insert(p,t+Vector3.new(0,1,78))
+table.insert(p,t+Vector3.new(0,1,0))
+end
+return p
+end
+local function n(o,p)
+local q,r=nil,math.huge
+for s,t in o do
+local u=(t-p).Magnitude
+if u<r then
+q,r=s,u
 end
 end
 return q
 end
-local function l(m,n)
-local o={}
-for _,q in n and n:GetChildren()or{}do
-local r=tonumber(q.Name:match("^(%d+)_"))
-if r and q:IsA("Model")and i[q:GetAttribute("Role")]then
-table.insert(o,{Number=r,Position=q:GetPivot().Position})
-end
-end
-table.sort(o,function(p,q)
-return p.Number<q.Number
-end)
-for _,q in o do
-table.insert(m,q.Position)
-end
-end
-function d:Route()
-local n,o=self:Map(),{}
-if not n then
-return o
-end
-if not self:InLower()then
-l(o,n:FindFirstChild("Maze"))
-return o
-end
-local p=n:FindFirstChild("MossGallery")
-l(o,p)
-local q=p and p:FindFirstChild("Descent")
-for r=1,j do
-local s=q and q:FindFirstChild("Landing"..r,true)
-local t=s and s:FindFirstChild("Collide_1",true)
-if t then
-table.insert(o,t.Position+Vector3.new(0,1,0))
-end
-end
-local r=p and p:FindFirstChild("BossHollow")
-if r then
-local s=r:GetPivot().Position
-table.insert(o,s+Vector3.new(0,1,78))
-table.insert(o,s+Vector3.new(0,1,0))
-end
-return o
-end
-local function m(n,o)
-local p,q=nil,math.huge
-for r,s in n do
-local t=(s-o).Magnitude
-if t<q then
-p,q=r,t
-end
-end
-return p
-end
-function d:Walk(o,p)
-local q=self:Route()
-local _,_,t=self.Game:Character()
-if#q==0 or not t then
+function d:Walk(p,q)
+local r=self:Route()
+local _,_,u=self.Game:Character()
+if#r==0 or not u then
 task.wait(1)
 return false
 end
-local u,v=m(q,o),m(q,t.Position)
-local w=u>=v and 1 or-1
-if v~=u and(q[v+w]-q[v]):Dot(t.Position-q[v])>0 then
-v+=w
+local v,w=n(r,p),n(r,u.Position)
+local x=v>=w and 1 or-1
+if w~=v and(r[w+x]-r[w]):Dot(u.Position-r[w])>0 then
+w+=x
 end
-while p()do
-if not self.Mover:MoveTo(q[v],p)then
+while q()do
+if not self.Mover:MoveTo(r[w],q)then
 return false
-elseif v==u then
+elseif w==v then
 return true
 end
-v+=w
+w+=x
 end
 return false
 end
-function d:UseDoor(o,p,q)
-local _,_,t=self.Game:Character()
-local u,v=nil,k
-for _,x in{workspace:FindFirstChild("Dungeons"),workspace:FindFirstChild("TowerGrounds")}do
-for _,z in x:GetDescendants()do
-if t and z:IsA("ProximityPrompt")and z.Name==o and z.Enabled then
-local A=z.Parent
-local B=A:IsA("Attachment")and A.WorldPosition or A:IsA("BasePart")and A.Position
-local C=B and(B-t.Position).Magnitude
-if C and C<v then
-u,v=z,C
+function d:UseDoor(p,q,r)
+local _,_,u=self.Game:Character()
+local v,w=nil,k
+for _,y in{workspace:FindFirstChild("Dungeons"),workspace:FindFirstChild("TowerGrounds")}do
+for _,A in y:GetDescendants()do
+if u and A:IsA("ProximityPrompt")and A.Name==p and A.Enabled then
+local B=A.Parent
+local C=B:IsA("Attachment")and B.WorldPosition or B:IsA("BasePart")and B.Position
+local D=C and(C-u.Position).Magnitude
+if D and D<w then
+v,w=A,D
 end
 end
 end
 end
-if not u or not q()then
+self.Trouble=not v and"the door is not in reach"or nil
+if not v or not r()then
 return false
 end
 self.Notice=nil
-fireproximityprompt(u)
-local w=os.clock()+12
-while q()and not p()and not self.Notice and os.clock()<w do
+local x,y=os.clock()+12,0
+while r()and not q()and not self.Notice and os.clock()<x do
+if os.clock()>=y then
+y=os.clock()+l
+fireproximityprompt(v)
+end
 task.wait(0.1)
 end
-if not p()then
+if not q()then
+self.Trouble="the server did not respond"
 return false
 end
 task.wait(3)
 return true
 end
-function d:Enter(o)
+function d:Enter(p)
 return self:UseDoor("EnterRootHalls",function()
 return self:Inside()
-end,o)
+end,p)
 end
-function d:GoDown(o)
-local p=self:Route()
-if#p==0 or not self:Walk(p[#p],o)then
+function d:GoDown(p)
+local q=self:Route()
+if#q==0 or not self:Walk(q[#q],p)then
 return false
 end
 return self:UseDoor("LeaveRootHalls",function()
 return self:InLower()
-end,o)
+end,p)
 end
-function d:GoUp(o)
-local p=self:Route()
-if#p==0 or not self:Walk(p[1],o)then
+function d:GoUp(p)
+local q=self:Route()
+if#q==0 or not self:Walk(q[1],p)then
 return false
 end
 return self:UseDoor("LeaveRootHalls",function()
 return not self:InLower()
-end,o)
+end,p)
 end
-function d:Leave(o)
-if self:InLower()and not self:GoUp(o)then
+function d:Leave(p)
+if self:InLower()and not self:GoUp(p)then
 return false
 end
-local p,q=self:Map(),self:Route()
-local r=p and p:FindFirstChild("GateDoor")
-if not r or#q==0 or not self:Walk(q[1],o)then
+local q,r=self:Map(),self:Route()
+local s=q and q:FindFirstChild("GateDoor")
+if not s or#r==0 or not self:Walk(r[1],p)then
 return false
 end
-return self.Mover:MoveTo(r:GetPivot().Position+Vector3.new(0,0,-14),o)
+return self.Mover:MoveTo(s:GetPivot().Position+Vector3.new(0,0,-14),p)
 and self:UseDoor("LeaveRootHalls",function()
 return not self:Inside()
-end,o)
+end,p)
 end
 function d:Destroy()
 if self.Connection then
@@ -4816,13 +4843,15 @@ local g,h=60,110
 local i=20
 local j=90
 local k=3
-local l=3
-local m=15
-function f.new(n,o)
-return f.init(f,n,o)
+local l=10
+local m=5
+local n=3
+local o=15
+function f.new(p,q)
+return f.init(f,p,q)
 end
-function f.init(n,o,p)
-local self=d.init(n,o,p)
+function f.init(p,q,r)
+local self=d.init(p,q,r)
 self.Sight=RaycastParams.new()
 self.Sight.FilterType=Enum.RaycastFilterType.Include
 self.Sight.RespectCanCollide=true
@@ -4834,166 +4863,185 @@ self.DoorFails=0
 self.GateTries=0
 self.GateMessage=nil
 end
-function f:Wants(o)
-return table.find(self.Settings.Bosses,o)~=nil
+function f:Wants(q)
+return table.find(self.Settings.Bosses,q)~=nil
 end
 function f:BossStatus()
-local o={}
-for _,q in self.Bosses do
-local r,s=self.App.World:BossReady(q)
-table.insert(o,("%s: %s"):format(q,r and"alive"or("respawns in %ds"):format(s)))
+local q={}
+for _,s in self.Bosses do
+local t,u=self.App.World:BossReady(s)
+table.insert(q,("%s: %s"):format(s,t and"alive"or("respawns in %ds"):format(u)))
 end
 if self.GateMessage then
-table.insert(o,"World Gate: "..self.GateMessage)
+table.insert(q,"World Gate: "..self.GateMessage)
 end
-return table.concat(o,"  |  ")
+return table.concat(q,"  |  ")
 end
-function f:IsTarget(o)
-local p=o:GetAttribute("MobType")
-return self:Wants(p)or table.find(self.Settings.Enemies,p)~=nil
+function f:IsTarget(q)
+local r=q:GetAttribute("MobType")
+return self:Wants(r)or table.find(self.Settings.Enemies,r)~=nil
 end
 function f:NearbyEnemy()
-local o,p=self.App.World,self.App.World:Origin()
+local q,r=self.App.World,self.App.World:Origin()
 self.Sight.FilterDescendantsInstances={workspace:FindFirstChild(self.App.Tower.Folder)}
-local q,r=nil,math.huge
-for _,t in workspace.Alive.Mobs:GetChildren()do
-local u=self:Wants(t:GetAttribute("MobType"))
-if self:IsTarget(t)and e.IsAlive(t)and not o:IsIgnored(t)then
-local v=t.HumanoidRootPart.Position-p
-local w=v.Magnitude
-if w<math.min(r,u and h or g)
-and math.abs(v.Y)<i
-and(u or not(o.Settings.AvoidContested and o:IsContested(t))
-and not workspace:Raycast(p,v,self.Sight))then
-q,r=t,w
+local s,t=nil,math.huge
+for _,v in workspace.Alive.Mobs:GetChildren()do
+local w=self:Wants(v:GetAttribute("MobType"))
+if self:IsTarget(v)and e.IsAlive(v)and not q:IsIgnored(v)then
+local x=v.HumanoidRootPart.Position-r
+local y=x.Magnitude
+if y<math.min(t,w and h or g)
+and math.abs(x.Y)<i
+and(w or not(q.Settings.AvoidContested and q:IsContested(v))
+and not workspace:Raycast(r,x,self.Sight))then
+s,t=v,y
 end
 end
 end
-return q
+return s
 end
-function f:Step(o)
+function f:Step(q)
 if(workspace:GetAttribute("Floor")or 1)~=self.Floor then
 self:Stop("No supported tower on this floor")
 return
 elseif#self.Settings.Bosses==0 then
 self:SetStatus("Select at least one boss")
 return 1
-elseif not self:TakeBody(o)then
+elseif not self:TakeBody(q)then
 return
 end
-while o()and not self:MustYield()and#self.Settings.Bosses>0 do
-self:Advance(o)
+while q()and not self:MustYield()and#self.Settings.Bosses>0 do
+self:Advance(q)
 task.wait(0.1)
 end
 end
-function f:Advance(o)
-local p,q=self.App,self.Settings.KillLimit
-if not p.Game:Character()then
+function f:Advance(q)
+local r,s=self.App,self.Settings.KillLimit
+if not r.Game:Character()then
 self:SetStatus("Waiting for respawn...")
 task.wait(1)
-elseif q>0 and self.Count>=q then
+elseif s>0 and self.Count>=s then
 self:Stop(("Done: %d boss kills"):format(self.Count))
-elseif not self:ReadyToFight(o)then
+elseif not self:ReadyToFight(q)then
 return
-elseif not p.Tower:Inside()then
+elseif not r.Tower:Inside()then
 self:SetStatus("Heading to the tower")
-self:Door(p.Travel:GoTo(p.Tower.Gate,8,o)and p.Tower:Enter(o),o)
+self:Door(r.Travel:GoTo(r.Tower.Gate,8,q)and r.Tower:Enter(q),q)
 else
-local r=self:NearbyEnemy()
-if r then
-self:Engage(r,o)
+local t=self:NearbyEnemy()
+if t then
+self:Engage(t,q)
 else
-self:Travel(o)
+self:Travel(q)
 end
 end
 end
-function f:Engage(o,p)
-local q=o:GetAttribute("MobType")
-local r=self:Fight(o,("Tower, %d boss kills"):format(self.Count),p)
-if r=="Killed"and self:Wants(q)then
+function f:Engage(q,r)
+local s=q:GetAttribute("MobType")
+local t=self:Fight(q,("Tower, %d boss kills"):format(self.Count),r)
+if t=="Killed"and self:Wants(s)then
 self.Count+=1
-if q==self.FinalBoss and self:CanAttune()then
-self:AttuneGate(p)
-end
-end
-end
-function f:Door(o,p)
-if o then
-self.DoorFails=0
-elseif p()and(self.App.Tower.Notice or""):find("Come back in",1,true)then
-self:SetStatus("%s",self.App.Tower.Notice)
-local q=os.clock()+m
-while p()and os.clock()<q do
+if s==self.FinalBoss and self.Settings.AttuneGate then
+local u=os.clock()+m
+while r()and not self:FinalBossBeaten()and os.clock()<u do
 task.wait(0.2)
 end
-elseif p()and self.App.Game:Character()then
+if self:CanAttune()then
+self:AttuneGate(r)
+end
+end
+end
+end
+function f:Door(q,r)
+if q then
+self.DoorFails=0
+elseif r()and(self.App.Tower.Notice or""):find("Come back in",1,true)then
+self:SetStatus("%s",self.App.Tower.Notice)
+local s=os.clock()+o
+while r()and os.clock()<s do
+task.wait(0.2)
+end
+elseif r()and self.App.Game:Character()then
 self.DoorFails+=1
-if self.DoorFails>=k then
-self:Stop("Door did not open: "..(self.App.Tower.Notice or"no response"))
+local s=self.App.Tower.Notice
+local t=s or self.App.Tower.Trouble or"could not reach it"
+if self.DoorFails>=(s and k or l)then
+self:Stop("Door did not open: "..t)
+else
+self:SetStatus("Door did not open (%s), trying again",t)
 end
 task.wait(2)
 end
 end
-function f:Travel(o)
-local p=self.App
-local q=p.Tower
-local r,s=p.World:BossReady("Vorgath")
-local t,u=p.World:BossReady("Bramwell")
-local v,w=self:Wants("Vorgath"),self:Wants("Bramwell")
-local function x()
-return o()and not self:NearbyEnemy()and not p.Loot:HasChest()
+function f:Travel(q)
+local r=self.App
+local s=r.Tower
+local t,u=r.World:BossReady("Vorgath")
+local v,w=r.World:BossReady("Bramwell")
+local x,y=self:Wants("Vorgath"),self:Wants("Bramwell")
+local function z()
+return q()and not self:NearbyEnemy()and not r.Loot:HasChest()
 end
-if p.Loot:HasChest()then
-p.Loot:OpenChests(o)
-elseif q:InLower()then
-if not w or v and r and not t and u>j then
+local A=self:CanAttune()
+if r.Loot:HasChest()then
+r.Loot:OpenChests(q)
+elseif s:InLower()and A and not(y and v)then
+self:SetStatus("Heading to the World Gate")
+if s:Walk(r.World:FindBoss("Bramwell"):GetAttribute("Position"),z)then
+self:AttuneGate(q)
+end
+elseif s:InLower()then
+if not y or x and t and not v and w>j then
 self:SetStatus("Going back up for Vorgath")
-q:GoUp(x)
+s:GoUp(z)
 return
 end
-local y=p.World:FindBoss("Bramwell"):GetAttribute("Position")
-self:SetStatus(t and"Heading to Bramwell"or("Bramwell respawns in %ds"):format(u))
-q:Walk(t and y or y+Vector3.new(0,0,78),x)
-elseif v and(r or not w)then
-self:SetStatus(r and"Heading to Vorgath"or("Vorgath respawns in %ds"):format(s))
-q:Walk(p.World:FindBoss("Vorgath"):GetAttribute("Position"),x)
+local B=r.World:FindBoss("Bramwell"):GetAttribute("Position")
+self:SetStatus(v and"Heading to Bramwell"or("Bramwell respawns in %ds"):format(w))
+s:Walk(v and B or B+Vector3.new(0,0,78),z)
+elseif not A and x and(t or not y)then
+self:SetStatus(t and"Heading to Vorgath"or("Vorgath respawns in %ds"):format(u))
+s:Walk(r.World:FindBoss("Vorgath"):GetAttribute("Position"),z)
 else
 self:SetStatus("Heading to the lower halls")
-local y=q:GoDown(x)
-if y or x()then
-self:Door(y,o)
+local B=s:GoDown(z)
+if B or z()then
+self:Door(B,q)
 end
 end
 end
-function f:ReachGate(o)
-local p=self.App
-local q=p.Tower:Map()
-local r=q and q:FindFirstChild("WorldGateBeacon",true)
-local s=p.World:FindBoss(self.FinalBoss):GetAttribute("Position")
-return r~=nil and p.Mover:MoveTo(s,o)
-and p.Mover:MoveTo(r:GetPivot().Position+Vector3.new(0,0,14),o)
+function f:ReachGate(q)
+local r=self.App
+local s=r.Tower:Map()
+local t=s and s:FindFirstChild("WorldGateBeacon",true)
+local u=r.World:FindBoss(self.FinalBoss):GetAttribute("Position")
+return t~=nil and r.Mover:MoveTo(u,q)
+and r.Mover:MoveTo(t:GetPivot().Position+Vector3.new(0,0,14),q)
+end
+function f:FinalBossBeaten()
+return self.App.Data:Value(false,"Defeated",self.FinalBoss)==true
 end
 function f:CanAttune()
-return self.Settings.AttuneGate and self.GateTries<l
+return self.Settings.AttuneGate and self.GateTries<n
 and not self.App.Travel:Attuned(self.WorldGate)
-and self.App.Data:Value(false,"Defeated",self.FinalBoss)==true
+and self:FinalBossBeaten()
 end
-function f:AttuneGate(o)
-local p=self.App
+function f:AttuneGate(q)
+local r=self.App
 self:SetStatus("Attuning the World Gate")
 self.GateTries+=1
-if not self:ReachGate(o)then
+if not self:ReachGate(q)then
 self.GateMessage="could not reach it"
 return
 end
 task.wait(0.5)
-local q=p.Game:Request("Beacons",{Action="Attune",Id=self.WorldGate})
-if q.ok then
+local s=r.Game:Request("Beacons",{Action="Attune",Id=self.WorldGate})
+if s.ok then
 self.GateMessage=nil
-p.Quest.Visitor:WaitScene(o)
+r.Quest.Visitor:WaitScene(q)
 else
-self.GateTries=l
-self.GateMessage=tostring(q.message or"refused by the server")
+self.GateTries=n
+self.GateMessage=tostring(s.message or"refused by the server")
 end
 end
 return f
