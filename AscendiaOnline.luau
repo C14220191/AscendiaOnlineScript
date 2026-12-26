@@ -369,10 +369,32 @@ return g~=nil and g.Priority>f.Priority
 end
 return d
 end
+a["Core/Keys"]=function()
+local d={}
+local e,f=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+function d.Available()
+return e and f~=nil
+end
+function d.Press(g,h,i)
+if not d.Available()then
+return
+end
+local j=g:GetAttribute(h)
+local k=Enum.KeyCode[typeof(j)=="string"and j~=""and j or i]
+task.spawn(function()
+local l=pcall(f.SendKeyEvent,f,true,k,false,game)
+task.wait(0.05)
+e=pcall(f.SendKeyEvent,f,false,k,false,game)and l
+end)
+end
+return d
+end
 a["Core/Walker"]=function()
 local d=game:GetService("RunService")
 local e=game:GetService("UserInputService")
-local f=game:GetService("VirtualInputManager")
+local f=c("Core/Keys")
 local g={}
 g.__index=g
 local h=Vector3.new(1,0,1)
@@ -397,18 +419,14 @@ local self=setmetatable({Game=y,Active=false,Settled=false,PressedAt=0,DashAt=0,
 self.Urgent=nil
 self.Focus=nil
 self.Bind=x..os.clock()
-d:BindToRenderStep(self.Bind,Enum.RenderPriority.Input.Value+1,function()
+local A=pcall(d.BindToRenderStep,d,self.Bind,Enum.RenderPriority.Input.Value+1,function()
 self:Drive()
 end)
+self.Bound=A
 return self
 end
 function g:Press(z,A)
-local B=self.Game.Player:GetAttribute(z)
-local C=Enum.KeyCode[typeof(B)=="string"and B~=""and B or A]
-f:SendKeyEvent(true,C,false,game)
-task.delay(0.05,function()
-f:SendKeyEvent(false,C,false,game)
-end)
+f.Press(self.Game.Player,z,A)
 end
 function g:SetSprint(z,A)
 if(z:GetAttribute("Sprinting")==true)==A or os.clock()-self.PressedAt<o or e:GetFocusedTextBox()then
@@ -420,7 +438,7 @@ end
 function g:Dash(z,A,B,C,D,E)
 local F=self.Urgent and self.Urgent(B)
 local G=F~=nil and D/A.WalkSpeed>F-r
-if os.clock()-self.DashAt<t or z:GetAttribute("DodgeCooldown")==true or e:GetFocusedTextBox()
+if not f.Available()or os.clock()-self.DashAt<t or z:GetAttribute("DodgeCooldown")==true or e:GetFocusedTextBox()
 or E<(G and u or v)or not G and D<w then
 return
 end
@@ -508,7 +526,9 @@ end
 end
 function g:Destroy()
 self:Stop()
+if self.Bound then
 d:UnbindFromRenderStep(self.Bind)
+end
 end
 return g
 end
@@ -1368,7 +1388,11 @@ local d=game:GetService("HttpService")
 local e={}
 e.__index=e
 e.ScriptPath="AscendiaOnline/AscendiaOnline.luau"
-e.ScriptUrl="https://raw.githubusercontent.com/C14220191/AscendiaOnlineScript/main/AscendiaOnline.luau"
+e.ScriptUrls={
+"https://raw.githubusercontent.com/C14220191/AscendiaOnlineScript/main/AscendiaOnline.luau",
+"https://github.com/C14220191/AscendiaOnlineScript/raw/main/AscendiaOnline.luau",
+"https://cdn.jsdelivr.net/gh/C14220191/AscendiaOnlineScript@main/AscendiaOnline.luau",
+}
 local f=[[
 if game.GameId ~= %d or getgenv().AscendiaBooting then return end
 getgenv().AscendiaBooting = true
@@ -1392,19 +1416,25 @@ while os.clock() - since < 5 do
 end
 getgenv().AscendiaBooting = nil
 getgenv().AscendiaResume = game:GetService("HttpService"):JSONDecode(%q)
-local path, url = %q, %q
-local source = isfile and readfile and isfile(path) and readfile(path)
-for _ = 1, 3 do -- unduhan bisa gagal sesaat setelah pindah server
-	if source then break end
-	local ok, body = pcall(game.HttpGet, game, url)
-	source = ok and body
-	if not source then task.wait(3) end
+local path, urls = %q, %q
+local function compile(source) -- halaman error atau unduhan terpotong tidak lolos
+	return source and source ~= "" and loadstring(source, "AscendiaOnline") or nil
 end
-if not source then
+local run = compile(isfile and readfile and isfile(path) and readfile(path))
+for _ = 1, 3 do -- unduhan bisa gagal sesaat setelah pindah server
+	for url in urls:gmatch("[^ ]+") do
+		if run then break end
+		local ok, body = pcall(game.HttpGet, game, url)
+		run = compile(ok and body)
+	end
+	if run then break end
+	task.wait(3)
+end
+if not run then
 	getgenv().AscendiaResume = nil
 	return warn("[Ascendia] could not download the script to resume")
 end
-loadstring(source, "AscendiaOnline")()
+run()
 ]]
 function e.new(g,h,i)
 local self=setmetatable({
@@ -1439,7 +1469,7 @@ self.Failed=h==Enum.TeleportState.Failed
 if not self.Failed and not self.Queued and self.Settings.Resume and self:CanResume()then
 self.Queued=true
 local i=d:JSONEncode(self.Capture())
-queue_on_teleport(f:format(game.GameId,i,e.ScriptPath,e.ScriptUrl))
+queue_on_teleport(f:format(game.GameId,i,e.ScriptPath,table.concat(e.ScriptUrls," ")))
 end
 end
 function e:Destroy()
@@ -2117,8 +2147,9 @@ return f
 end
 a["Core/Support"]=function()
 local d=game:GetService("StarterGui")
-local e={}
-local f={
+local e=c("Core/Keys")
+local f={}
+local g={
 {"setthreadidentity","the script may not start"},
 {"fireproximityprompt","dungeon doors, the Hades gate and some visit quests will not work"},
 {"readfile","choices are not remembered"},
@@ -2128,20 +2159,23 @@ local f={
 {"setfpscap","the FPS limit will not work"},
 {"queue_on_teleport","no resume after rejoin"},
 }
-function e.Status()
-local g,h=getgenv(),{}
-for _,j in f do
-if g[j[1]]==nil then
-table.insert(h,("Missing %s: %s"):format(j[1],j[2]))
+function f.Status()
+local h,i=getgenv(),{}
+for _,k in g do
+if h[k[1]]==nil then
+table.insert(i,("Missing %s: %s"):format(k[1],k[2]))
 end
 end
-return#h==0 and"Executor: all needed functions found"or table.concat(h,"\n")
+if not e.Available()then
+table.insert(i,"Virtual keys are blocked: no sprint or dash, and the tutorial sprint step needs you")
 end
-function e.Notify(g)
-warn("[Ascendia]",g)
-pcall(d.SetCore,d,"SendNotification",{Title="Ascendia Online",Text=g,Duration=15})
+return#i==0 and"Executor: all needed functions found"or table.concat(i,"\n")
 end
-return e
+function f.Notify(h)
+warn("[Ascendia]",h)
+pcall(d.SetCore,d,"SendNotification",{Title="Ascendia Online",Text=h,Duration=15})
+end
+return f
 end
 a["Core/Tower"]=function()
 local d={}
@@ -4827,8 +4861,8 @@ end
 return e
 end
 a["Quest/Tutorial"]=function()
-local d=game:GetService("VirtualInputManager")
-local e=game:GetService("PathfindingService")
+local d=game:GetService("PathfindingService")
+local e=c("Core/Keys")
 local f=c("Features/AutoCraft")
 local g={}
 g.__index=g
@@ -4968,15 +5002,12 @@ return self.App.Fighter:EnsureWeapon()
 end,4,o)
 end
 function g:PressKey(n,o)
-local p=self.App.Game.Player:GetAttribute(n)
-local q=Enum.KeyCode[typeof(p)=="string"and p~=""and p or o]
-d:SendKeyEvent(true,q,false,game)
+e.Press(self.App.Game.Player,n,o)
 task.wait(0.05)
-d:SendKeyEvent(false,q,false,game)
 end
 function g:Sprint(_,o)
 local p,q,r=self.App.Game:Character()
-local s=e:CreatePath()
+local s=d:CreatePath()
 s:ComputeAsync(r.Position,self.Story.Places.Slimes)
 local t=os.clock()+k
 local u=0
@@ -7165,4 +7196,10 @@ T.AscendiaResume=nil
 end
 print("[Ascendia] ready")
 end
-c("Main")
+local d,e=pcall(c,"Main")
+if not d then
+warn("[Ascendia]",e)
+pcall(function()
+game:GetService("StarterGui"):SetCore("SendNotification",{Title="Ascendia Online",Text="Could not load: "..tostring(e),Duration=30})
+end)
+end
