@@ -382,11 +382,16 @@ if not d.Available()then
 return
 end
 local j=g:GetAttribute(h)
-local k=Enum.KeyCode[typeof(j)=="string"and j~=""and j or i]
+d.Tap(Enum.KeyCode[typeof(j)=="string"and j~=""and j or i])
+end
+function d.Tap(g)
+if not d.Available()then
+return
+end
 task.spawn(function()
-local l=pcall(f.SendKeyEvent,f,true,k,false,game)
+local h=pcall(f.SendKeyEvent,f,true,g,false,game)
 task.wait(0.05)
-e=pcall(f.SendKeyEvent,f,false,k,false,game)and l
+e=pcall(f.SendKeyEvent,f,false,g,false,game)and h
 end)
 end
 return d
@@ -1385,15 +1390,20 @@ return d
 end
 a["Core/Session"]=function()
 local d=game:GetService("HttpService")
-local e={}
-e.__index=e
-e.ScriptPath="AscendiaOnline/AscendiaOnline.luau"
-e.ScriptUrls={
+local e=c("Core/Keys")
+local f={}
+f.__index=f
+f.ScriptPath="AscendiaOnline/AscendiaOnline.luau"
+f.ScriptUrls={
 "https://raw.githubusercontent.com/C14220191/AscendiaOnlineScript/main/AscendiaOnline.luau",
 "https://github.com/C14220191/AscendiaOnlineScript/raw/main/AscendiaOnline.luau",
 "https://cdn.jsdelivr.net/gh/C14220191/AscendiaOnlineScript@main/AscendiaOnline.luau",
 }
-local f=[[
+local g=20
+local h=170
+local i=300
+local j=Enum.KeyCode.F15
+local k=[[
 if game.GameId ~= %d or getgenv().AscendiaBooting then return end
 getgenv().AscendiaBooting = true
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -1436,46 +1446,80 @@ if not run then
 end
 run()
 ]]
-function e.new(g,h,i)
+function f.new(l,m,n)
 local self=setmetatable({
-Game=g,Settings=h,Capture=i,Queued=false,
-},e)
-self.Connection=g.Player.OnTeleport:Connect(function(k)
-self:OnTeleport(k)
+Game=l,Settings=m,Capture=n,Queued=false,
+},f)
+self.Connection=l.Player.OnTeleport:Connect(function(p)
+self:OnTeleport(p)
+end)
+self.Inputs,self.InputAt,self.IdleFor=0,-math.huge,0
+self.IdleConnection=l.Player.Idled:Connect(function(p)
+self:OnIdle(p)
 end)
 return self
 end
-function e:CanResume()
+function f:OnIdle(m)
+self.IdleFor=m
+if not self.Settings.SendInput or os.clock()-self.InputAt<g then
+return
+end
+self.InputAt=os.clock()
+self.Inputs+=1
+local n=m<h and pcall(function()
+local n=game:GetService("VirtualUser")
+local o=workspace.CurrentCamera.CFrame
+n:CaptureController()
+n:Button2Down(Vector2.zero,o)
+task.wait(0.1)
+n:Button2Up(Vector2.zero,o)
+end)
+if not n then
+e.Tap(j)
+end
+end
+function f:InputStatus()
+if not self.Settings.SendInput then
+return"Input is off"
+elseif self.IdleFor>=i and os.clock()-self.InputAt<i then
+return"Input is not accepted here, turn on the rejoin option below"
+elseif self.Inputs==0 then
+return"Sends input after 2 idle minutes"
+end
+return("Inputs sent: %d, last %d min ago"):format(self.Inputs,(os.clock()-self.InputAt)//60)
+end
+function f:CanResume()
 return queue_on_teleport~=nil
 end
-function e:AntiAfk()
+function f:AntiAfk()
 return self.Game.Player:GetAttribute("AutoRejoin")==true
 end
-function e:SetAntiAfk(h)
-self.Game:Call(self.Game.Settings.Set,"AutoRejoin",h)
+function f:SetAntiAfk(m)
+self.Game:Call(self.Game.Settings.Set,"AutoRejoin",m)
 end
-function e:Status()
+function f:Status()
 if self.Failed then
 return"Last teleport failed"
 elseif not self:AntiAfk()then
-return"Anti AFK is off: Roblox kicks after 20 idle minutes"
+return self.Settings.SendInput and"Rejoin is off"or"Anti AFK is off: Roblox kicks after 20 idle minutes"
 elseif self.Settings.Resume and not self:CanResume()then
 return"Rejoins at 17 idle minutes, but cannot resume: this executor has no queue_on_teleport"
 end
 return"Rejoins at 17 idle minutes"..(self.Settings.Resume and", then resumes features"or"")
 end
-function e:OnTeleport(h)
-self.Failed=h==Enum.TeleportState.Failed
+function f:OnTeleport(m)
+self.Failed=m==Enum.TeleportState.Failed
 if not self.Failed and not self.Queued and self.Settings.Resume and self:CanResume()then
 self.Queued=true
-local i=d:JSONEncode(self.Capture())
-queue_on_teleport(f:format(game.GameId,i,e.ScriptPath,table.concat(e.ScriptUrls," ")))
+local n=d:JSONEncode(self.Capture())
+queue_on_teleport(k:format(game.GameId,n,f.ScriptPath,table.concat(f.ScriptUrls," ")))
 end
 end
-function e:Destroy()
+function f:Destroy()
 self.Connection:Disconnect()
+self.IdleConnection:Disconnect()
 end
-return e
+return f
 end
 a["Features/Feature"]=function()
 local d=c("Core/World")
@@ -6859,7 +6903,7 @@ self.WorldBoss=L.new(self,self.Config:Section("WorldBoss",{MinLevel=60,LeaveWhen
 self.Krampus=M.new(self,self.Config:Section("Christmas",{KillLimit=0,Buy={}}))
 self.ServerHop=q.new(self,self.Config:Section("ServerHop",{MaxPing=150}))
 self.Features={self.ServerHop,self.Krampus,self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Mastery,self.Quest,self.Craft,self.Upgrade,self.Merge,self.Dismantle,self.Reroll}
-self.Session=p.new(self.Game,self.Config:Section("Session",{Resume=true}),function()
+self.Session=p.new(self.Game,self.Config:Section("Session",{Resume=true,SendInput=true}),function()
 return self:Capture()
 end)
 self.Codes=s.new(self.Game,self.Data,self.Config:Section("Codes",{Auto=false,IncludeBoosts=false,Expired={}}),function()
@@ -7139,7 +7183,11 @@ X:Toggle("Turn off 3D view (for AFK)",ak.Settings,"NoRendering")
 X:Page("Session")
 X:Status(t.Status)
 local al=self.Session
-local am=X:Switch("Anti AFK (rejoin before idle kick)",al:AntiAfk(),function(am)
+X:Toggle("Anti AFK (send input when idle)",al.Settings,"SendInput")
+X:Status(function()
+return al:InputStatus()
+end)
+local am=X:Switch("Anti AFK backup (rejoin before idle kick)",al:AntiAfk(),function(am)
 al:SetAntiAfk(am)
 end)
 X:Connect(self.Game.Player:GetAttributeChangedSignal("AutoRejoin"),function()
