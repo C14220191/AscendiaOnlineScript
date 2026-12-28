@@ -1998,14 +1998,18 @@ local e=game:GetService("ReplicatedStorage")
 local f={}
 f.__index=f
 f.ListUrl="https://raw.githubusercontent.com/C14220191/AscendiaOnlineScript/main/codes.json"
-local g=2.5
-local h=10
-local i=3
-local j=120
-local k=1800
-function f.new(l,m,n,o)
+local g={
+REWORK=true,["100CCU"]=true,FLOOR2=true,ICEDRAGON=true,SUBARU=true,
+GLOOMWEAVER=true,RELEASE=true,IBY=true,TACO=true,
+}
+local h=2.5
+local i=10
+local j=3
+local k=120
+local l=1800
+function f.new(m,n,o,p)
 local self=setmetatable({
-Game=l,Data=m,Settings=n,OnExpired=o,
+Game=m,Data=n,Settings=o,OnExpired=p,
 List={},Results={},Running=true,Busy=false,NextCheck=0,Message="Not checked yet",
 },f)
 task.spawn(function()
@@ -2019,170 +2023,170 @@ end)
 return self
 end
 function f:FromGame()
-local m={}
-local n=e.Modules.Data:FindFirstChild("UpdateLog")
-local o,p=pcall(function()
-return n and self.Game:Load(n)
+local n={}
+local o=e.Modules.Data:FindFirstChild("UpdateLog")
+local p,q=pcall(function()
+return o and self.Game:Load(o)
 end)
-for _,r in o and p and p.Entries or{}do
-for _,t in r.Sections or{}do
-for _,v in(t.Title=="Codes"or t.Title=="Code")and t.Lines or{}do
-local w,x=v:match("^(%w+) %- (.+)$")
-if w then
-local y=x:lower()
-table.insert(m,{Code=w,Reward=x,Boost=y:find("hour")~=nil or y:find("minute")~=nil})
+for _,s in p and q and q.Entries or{}do
+for _,u in s.Sections or{}do
+for _,w in(u.Title=="Codes"or u.Title=="Code")and u.Lines or{}do
+local x,y=w:match("^(%w+) %- (.+)$")
+if x and not g[x:upper()]then
+local z=y:lower()
+table.insert(n,{Code=x,Reward=y,Boost=z:find("hour")~=nil or z:find("minute")~=nil})
 end
 end
 end
 end
-return m
+return n
 end
 function f:FromOnline()
-local m,n=pcall(function()
+local n,o=pcall(function()
 return d:JSONDecode(game:HttpGet(f.ListUrl))
 end)
-self.Offline=not m or typeof(n)~="table"
-return self.Offline and{}or n
+self.Offline=not n or typeof(o)~="table"
+return self.Offline and{}or o
 end
 function f:Refresh()
-local m,n={},{}
-for _,p in{self:FromOnline(),self:FromGame()}do
-for _,r in p do
-local s=typeof(r)=="table"and typeof(r.Code)=="string"and r.Code:upper()
-if s and not n[s]then
-n[s]=true
-table.insert(m,{Code=s,Reward=tostring(r.Reward or"unknown reward"),Boost=r.Boost==true,Expired=r.Expired==true})
+local n,o={},{}
+for _,q in{self:FromOnline(),self:FromGame()}do
+for _,s in q do
+local t=typeof(s)=="table"and typeof(s.Code)=="string"and s.Code:upper()
+if t and not o[t]then
+o[t]=true
+table.insert(n,{Code=t,Reward=tostring(s.Reward or"unknown reward"),Boost=s.Boost==true,Expired=s.Expired==true})
 end
 end
 end
-self.List=m
+self.List=n
 end
-function f:IsRedeemed(m)
-return self.Data:Node("RedeemedCodes",m)~=nil
+function f:IsRedeemed(n)
+return self.Data:Node("RedeemedCodes",n)~=nil
 end
-function f:IsExpired(m)
-return m.Expired or table.find(self.Settings.Expired,m.Code)~=nil
+function f:IsExpired(n)
+return n.Expired or table.find(self.Settings.Expired,n.Code)~=nil
 end
 function f:Pending()
-local m,n={},0
-for _,p in self.List do
-if not self:IsExpired(p)and not self:IsRedeemed(p.Code)and not self.Results[p.Code]then
-if p.Boost and not self.Settings.IncludeBoosts then
-n+=1
+local n,o={},0
+for _,q in self.List do
+if not self:IsExpired(q)and not self:IsRedeemed(q.Code)and not self.Results[q.Code]then
+if q.Boost and not self.Settings.IncludeBoosts then
+o+=1
 else
-table.insert(m,p)
+table.insert(n,q)
 end
 end
 end
-return m,n
+return n,o
 end
-function f:Send(m)
-local n=nil
-self.Game:Call(self.Game.Settings.Redeem,m,function(o,p)
-n={Ok=o==true,Message=tostring(p or(o and"Redeemed"or"Not valid"))}
+function f:Send(n)
+local o=nil
+self.Game:Call(self.Game.Settings.Redeem,n,function(p,q)
+o={Ok=p==true,Message=tostring(q or(p and"Redeemed"or"Not valid"))}
 end)
-local o=os.clock()+h
-while self.Running and not n and os.clock()<o do
+local p=os.clock()+i
+while self.Running and not o and os.clock()<p do
 task.wait(0.1)
 end
-if not n or n.Message:find("reach the server")then
+if not o or o.Message:find("reach the server")then
 return nil,"No answer from the server"
 end
-return n.Ok,n.Message
+return o.Ok,o.Message
 end
-local function l(m,n)
-if m~=false then
+local function m(n,o)
+if n~=false then
 return nil
-elseif n:find("Slow down")then
-return g*2
-elseif n:find("Too many tries")then
-return math.min((tonumber(n:match("(%d+)s"))or 60)+1,j)
+elseif o:find("Slow down")then
+return h*2
+elseif o:find("Too many tries")then
+return math.min((tonumber(o:match("(%d+)s"))or 60)+1,k)
 end
 return nil
 end
-function f:Redeem(n)
-local o,p=self:Send(n.Code)
-for _=2,i do
-local r=l(o,p)
-if not r or not self.Running then
+function f:Redeem(o)
+local p,q=self:Send(o.Code)
+for _=2,j do
+local s=m(p,q)
+if not s or not self.Running then
 break
 end
-if r>g*2 then
-self.Message=("Too many tries, continuing in %ds"):format(r)
+if s>h*2 then
+self.Message=("Too many tries, continuing in %ds"):format(s)
 end
-local s=os.clock()+r
-while self.Running and os.clock()<s do
+local t=os.clock()+s
+while self.Running and os.clock()<t do
 task.wait(0.5)
 end
 if self.Running then
-o,p=self:Send(n.Code)
+p,q=self:Send(o.Code)
 end
 end
-if o==nil or l(o,p)then
+if p==nil or m(p,q)then
 return false
 end
-if not o and p:find("expired")then
-table.insert(self.Settings.Expired,n.Code)
+if not p and q:find("expired")then
+table.insert(self.Settings.Expired,o.Code)
 self.OnExpired()
 end
-self.Results[n.Code]={Ok=o,Text=o and n.Reward or p}
-return o
+self.Results[o.Code]={Ok=p,Text=p and o.Reward or q}
+return p
 end
 function f:RedeemAll()
 if self.Busy then
 return
 end
 self.Busy=true
-self.NextCheck=os.clock()+k
-local n,o=pcall(function()
+self.NextCheck=os.clock()+l
+local o,p=pcall(function()
 self.Message="Loading the code list..."
 self:Refresh()
-local n,o=self:Pending(),0
-for p,q in n do
+local o,p=self:Pending(),0
+for q,r in o do
 if not self.Running then
 return
 end
-self.Message=("Trying %s (%d/%d)"):format(q.Code,p,#n)
-if self:Redeem(q)then
-o+=1
+self.Message=("Trying %s (%d/%d)"):format(r.Code,q,#o)
+if self:Redeem(r)then
+p+=1
 end
-task.wait(g)
+task.wait(h)
 end
 self.Message=#self.List==0 and"Could not load the code list"
-or#n==0 and"No new codes"or("Done: %d new rewards"):format(o)
+or#o==0 and"No new codes"or("Done: %d new rewards"):format(p)
 end)
-if not n then
-self.Message="Error: "..tostring(o)
-warn("[Ascendia] codes:",o)
+if not o then
+self.Message="Error: "..tostring(p)
+warn("[Ascendia] codes:",p)
 end
 self.Busy=false
 end
 function f:Status()
-local n,o,p={"Status: "..self.Message},0,0
-for _,r in self.List do
-if self:IsRedeemed(r.Code)then
-o+=1
-elseif self:IsExpired(r)then
+local o,p,q={"Status: "..self.Message},0,0
+for _,s in self.List do
+if self:IsRedeemed(s.Code)then
 p+=1
+elseif self:IsExpired(s)then
+q+=1
 end
 end
-local _,r=self:Pending()
+local _,s=self:Pending()
 if#self.List>0 then
-table.insert(n,("%d known codes: %d used on this account, %d expired"):format(#self.List,o,p))
+table.insert(o,("%d known codes: %d used on this account, %d expired"):format(#self.List,p,q))
 end
 if self.Offline then
-table.insert(n,"Online code list unavailable, using only the codes listed in the game")
+table.insert(o,"Online code list unavailable, using only the codes listed in the game")
 end
-if r>0 then
-table.insert(n,("%d timed boosts skipped"):format(r))
+if s>0 then
+table.insert(o,("%d timed boosts skipped"):format(s))
 end
-for _,t in self.List do
-local u=self.Results[t.Code]
-if u then
-table.insert(n,("%s: %s"):format(t.Code,u.Text))
+for _,u in self.List do
+local v=self.Results[u.Code]
+if v then
+table.insert(o,("%s: %s"):format(u.Code,v.Text))
 end
 end
-return table.concat(n,"\n")
+return table.concat(o,"\n")
 end
 function f:Destroy()
 self.Running=false
