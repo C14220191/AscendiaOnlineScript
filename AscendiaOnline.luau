@@ -1615,10 +1615,14 @@ Forge=Vector3.new(1058.7,5.6,264.2),
 Merchant={Position=Vector3.new(1026.9,8.4,254.6),Shop="Desert"},
 },
 }
+f.KnownBosses={
+[1]={KingCrab=Vector3.new(912,8,-88)},
+}
 function f.new(i,j,k,l,m)
 return setmetatable({
 Game=i,Settings=j,Arena=k,Tower=l,Gates=m,Blacklist={},
 Places=f.Known[workspace:GetAttribute("Floor")or 1]or{},
+HiddenBosses=f.KnownBosses[workspace:GetAttribute("Floor")or 1]or{},
 },f)
 end
 function f:RangeOrigin()
@@ -1644,6 +1648,10 @@ return l
 end
 end
 return nil
+end
+function f:IsBoss(j)
+local k=self.Game:MobData(j)or{}
+return k.boss==true or k.miniboss==true or self.HiddenBosses[j]~=nil or self:FindBoss(j)~=nil
 end
 function f:BossReady(j)
 local k=self:FindBoss(j)
@@ -1683,7 +1691,7 @@ end
 for _,o in workspace.Alive.Mobs:GetChildren()do
 if j[o:GetAttribute("MobType")]and not self.Blacklist[o]and f.IsAlive(o)then
 local p=(o.HumanoidRootPart.Position-k).Magnitude
-if p<m and not self.Gates:Blocks(o.HumanoidRootPart.Position)and not(self.Settings.AvoidContested and self:IsContested(o)and not self:FindBoss(o:GetAttribute("MobType")))then
+if p<m and not self.Gates:Blocks(o.HumanoidRootPart.Position)and not(self.Settings.AvoidContested and self:IsContested(o)and not self:IsBoss(o:GetAttribute("MobType")))then
 l,m=o,p
 end
 end
@@ -1708,6 +1716,10 @@ if p:GetAttribute("MobType")==j then
 n=true
 m(p:GetAttribute("Position"))
 end
+end
+if self.HiddenBosses[j]and not n then
+n=true
+m(self.HiddenBosses[j])
 end
 local o=not n and e.QuestAreas:FindFirstChild(j)
 for _,q in o and o:GetChildren()or{}do
@@ -1760,6 +1772,11 @@ local m=l:GetAttribute("MobType")
 if#self:Areas(m)>0 then
 local n,o=self:BossReady(m)
 table.insert(j,{Id=m,Ready=n,Seconds=o,Level=(self.Game:MobData(m)or{}).level or 0})
+end
+end
+for k in self.HiddenBosses do
+if#self:Areas(k)>0 then
+table.insert(j,{Id=k,Ready=self:NearestMob({[k]=true})~=nil,Seconds=0,Level=(self.Game:MobData(k)or{}).level or 0})
 end
 end
 table.sort(j,function(k,l)
@@ -3504,156 +3521,212 @@ local f=2.5
 local g=0.25
 local h=0.9
 local i=Vector3.new(1,0,1)
-local j={Boar=CFrame.Angles(0,-math.pi/2,0)}
-function e.new(k,l,m)
+local j=50
+local k={Boar=CFrame.Angles(0,-math.pi/2,0)}
+function e.new(l,m,n)
 local self=setmetatable({},e)
-self.Game=k
-self.Mover=l
-self.Settings=m
+self.Game=l
+self.Mover=m
+self.Settings=n
 self.Enabled=false
 self.Lesson=false
 self.Active={}
 self.Parries,self.Evades=0,0
 self.NextParry=0
-self.Unhook=k:OnEffect(function(o)
-self:OnEffect(o)
+self.Unhook=l:OnEffect(function(p)
+self:OnEffect(p)
 end)
 self.Connection=d.Heartbeat:Connect(function()
 self:Update()
 end)
 return self
 end
-function e.Facing(k)
-local l=k:FindFirstChild("HumanoidRootPart")
-return l and l.CFrame*(j[k:GetAttribute("MobType")]or CFrame.identity)
+function e.Facing(l)
+local m=l:FindFirstChild("HumanoidRootPart")
+return m and m.CFrame*(k[l:GetAttribute("MobType")]or CFrame.identity)
 end
-local function k(l,m)
+local function l(m,n)
 return{
-Contains=function(n)
-return((n-l())*i).Magnitude<=m+f
+Contains=function(o)
+return((o-m())*i).Magnitude<=n+f
 end,
-Exit=function(n)
-local o=(n-l())*i
-local p=o.Magnitude>0.1 and o.Unit or Vector3.xAxis
-return l()+p*(m+f+2)
+Exit=function(o)
+local p=(o-m())*i
+local q=p.Magnitude>0.1 and p.Unit or Vector3.xAxis
+return m()+q*(n+f+2)
 end,
 }
 end
-local function l(m,n,o)
+local function m(n,o,p)
 return{
-Contains=function(p)
-local q=m():PointToObjectSpace(p)
-return math.abs(q.X)<=n/2+f and math.abs(q.Z)<=o/2+f
+Contains=function(q)
+local r=n():PointToObjectSpace(q)
+return math.abs(r.X)<=o/2+f and math.abs(r.Z)<=p/2+f
 end,
-Exit=function(p)
-local q=m()
-local r=q:PointToObjectSpace(p)
-local s=(r.X>=0 and 1 or-1)*(n/2+f+2)
-return q:PointToWorldSpace(Vector3.new(s,0,r.Z))
-end,
-}
-end
-local function m(n,o)
-local p={}
-for _,r in n do
-table.insert(p,k(function()
-return r
-end,o))
-end
-local function q(r)
-for _,t in p do
-if t.Contains(r)then
-return t
-end
-end
-return nil
-end
-return{
-Contains=function(r)
-return q(r)~=nil
-end,
-Exit=function(r)
-for _=1,4 do
-local t=q(r)
-if not t then
-break
-end
-r=t.Exit(r)
-end
-return r
+Exit=function(q)
+local r=n()
+local s=r:PointToObjectSpace(q)
+local t=(s.X>=0 and 1 or-1)*(o/2+f+2)
+return r:PointToWorldSpace(Vector3.new(t,0,s.Z))
 end,
 }
 end
 local function n(o,p)
-if o.Request=="AttackRing"then
-local q=typeof(o.Offset)=="CFrame"and o.Offset or CFrame.identity
-local function r()
-if typeof(o.Frame)=="CFrame"then
-return o.Frame
+local q={}
+for _,s in o do
+table.insert(q,l(function()
+return s
+end,p))
 end
-local s=p.CFrame*q
-return typeof(o.Position)=="Vector3"and s.Rotation+o.Position or s
+local function r(s)
+for _,u in q do
+if u.Contains(s)then
+return u
 end
-local s,t=tonumber(o.BoxWidth),tonumber(o.BoxLength)
-if s and t and s>0 and t>0 then
-return l(r,s,t)
-elseif tonumber(o.Radius)then
-return k(function()
-return r().Position
-end,tonumber(o.Radius))
-end
-elseif o.Request=="BoarRush"and o.Action=="Windup"then
-return l(function()
-local q=p.Position
-return CFrame.lookAlong(q,p.CFrame.RightVector*i)*CFrame.new(0,0,-o.Length/2)
-end,o.Width,o.Length)
-elseif o.Request=="DirewolfLeap"and o.Action=="Windup"
-or o.Request=="CairnWarden"and o.Action=="CairnTell"then
-return k(function()
-return o.Position
-end,o.Radius)
-elseif o.Request=="CairnWarden"and o.Action=="RushTell"then
-return l(function()
-return o.Frame
-end,o.Width,o.Length)
-elseif o.Request=="Skaldris"and o.Action=="Icefall"then
-return m(o.Spots,o.Radius)
-elseif o.Request=="Skaldris"and o.Action=="DiveLine"then
-return l(function()
-return CFrame.lookAt(o.From,o.To)*CFrame.new(0,0,-(o.To-o.From).Magnitude/2)
-end,o.Width or 26,(o.To-o.From).Magnitude)
 end
 return nil
 end
-local function o(p)
-if p.Request~="AttackRing"or typeof(p.Frame)=="CFrame"or typeof(p.Position)=="Vector3"then
+return{
+Contains=function(s)
+return r(s)~=nil
+end,
+Exit=function(s)
+for _=1,4 do
+local u=r(s)
+if not u then
+break
+end
+s=u.Exit(s)
+end
+return s
+end,
+}
+end
+local function o(p,q)
+if p.Request=="AttackRing"then
+local r=typeof(p.Offset)=="CFrame"and p.Offset or CFrame.identity
+local function s()
+if typeof(p.Frame)=="CFrame"then
+return p.Frame
+end
+local t=q.CFrame*r
+return typeof(p.Position)=="Vector3"and t.Rotation+p.Position or t
+end
+local t,u=tonumber(p.BoxWidth),tonumber(p.BoxLength)
+if t and u and t>0 and u>0 then
+return m(s,t,u)
+elseif tonumber(p.Radius)then
+return l(function()
+return s().Position
+end,tonumber(p.Radius))
+end
+elseif p.Request=="BoarRush"and p.Action=="Windup"then
+return m(function()
+local r=q.Position
+return CFrame.lookAlong(r,q.CFrame.RightVector*i)*CFrame.new(0,0,-p.Length/2)
+end,p.Width,p.Length)
+elseif p.Request=="DirewolfLeap"and p.Action=="Windup"
+or p.Request=="CairnWarden"and p.Action=="CairnTell"then
+return l(function()
+return p.Position
+end,p.Radius)
+elseif p.Request=="CairnWarden"and p.Action=="RushTell"then
+return m(function()
+return p.Frame
+end,p.Width,p.Length)
+elseif p.Request=="Skaldris"and p.Action=="Icefall"then
+return n(p.Spots,p.Radius)
+elseif p.Request=="Skaldris"and p.Action=="DiveLine"then
+return m(function()
+return CFrame.lookAt(p.From,p.To)*CFrame.new(0,0,-(p.To-p.From).Magnitude/2)
+end,p.Width or 26,(p.To-p.From).Magnitude)
+elseif p.Request=="FireKing"then
+if p.Action=="Fireball"then
+return l(function()
+return p.Position
+end,tonumber(p.Radius)or 8)
+elseif p.Action=="Gather"then
+return l(function()
+return q.Position
+end,p.NovaRadius)
+elseif p.Action=="Lane"then
+return m(function()
+return CFrame.lookAt(p.From,p.To)*CFrame.new(0,0,-(p.To-p.From).Magnitude/2)
+end,tonumber(p.Width)or 13,(p.To-p.From).Magnitude)
+elseif p.Action=="Breath"then
+local r=tonumber(p.Reach)or 62
+return m(function()
+return q.CFrame*CFrame.new(0,0,-r/2)
+end,j,r)
+end
+end
 return nil
 end
-local q=typeof(p.Offset)=="CFrame"and p.Offset.Position or Vector3.zero
-local r=tonumber(p.BoxLength)
-local s=r and r>0 and r/2 or tonumber(p.Radius)
-return s and(q*i).Magnitude+s+f
+function e:ReadFireKing(q)
+local r=q.Model
+if typeof(r)~="Instance"then
+for _,t in workspace.Alive.Mobs:GetChildren()do
+if t:GetAttribute("MobType")=="FireKing"then
+r=t
 end
-local p={BoarRush=1,RushTell=0.7,DiveLine=1.2}
-function e:OnEffect(r)
-if not(self.Enabled or self.Lesson)or typeof(r)~="table"or r.Pvp then
+end
+end
+local s=table.clone(q)
+s.Model=r
+if q.Action=="Fireball"then
+s.Duration=tonumber(q.Delay)or 1.35
+elseif q.Action=="Gather"then
+local t=(self.Game:MobData("FireKing")or{}).combat
+local u,v=t and t.nova,tonumber(q.Duration)
+if not u or not v or math.abs(v-u.hitTime)>0.2 then
+return nil
+end
+s.NovaRadius,s.Lead=u.radius,1.6
+elseif q.Action=="Breath"then
+s.Linger,s.Duration=tonumber(q.Duration)or 1.1,0
+elseif q.Action=="Lane"then
+s.Linger=1
+else
+return nil
+end
+return s
+end
+local function p(q)
+if q.Request~="AttackRing"or typeof(q.Frame)=="CFrame"or typeof(q.Position)=="Vector3"then
+return nil
+end
+local r=typeof(q.Offset)=="CFrame"and q.Offset.Position or Vector3.zero
+local s=tonumber(q.BoxLength)
+local t=s and s>0 and s/2 or tonumber(q.Radius)
+return t and(r*i).Magnitude+t+f
+end
+local q={BoarRush=1,RushTell=0.7,DiveLine=1.2}
+function e:OnEffect(s)
+if not(self.Enabled or self.Lesson)or typeof(s)~="table"or s.Pvp then
 return
 end
-local s=r.Model
-if typeof(s)~="Instance"or not s:IsDescendantOf(workspace.Alive.Mobs)then
+if s.Request=="FireKing"then
+s=self:ReadFireKing(s)
+if not s then
 return
 end
-local t=s:FindFirstChild("HumanoidRootPart")
-local u=tonumber(r.Duration)or tonumber(r.HitIn)
-local v=t and u and n(r,t)
-if v then
+end
+local t=s.Model
+if typeof(t)~="Instance"or not t:IsDescendantOf(workspace.Alive.Mobs)then
+return
+end
+local u=t:FindFirstChild("HumanoidRootPart")
+local v=tonumber(s.Duration)or tonumber(s.HitIn)
+local w=u and v and o(s,u)
+if w then
 table.insert(self.Active,{
-Mob=s,
-Shape=v,
-HitAt=(tonumber(r.SentAt)or self.Game:Now())+u,
-Unparryable=r.Unparryable==true or r.Request~="AttackRing",
-Reach=o(r),
-Linger=p[r.Request]or p[r.Action]or 0.2,
+Mob=t,
+Shape=w,
+HitAt=(tonumber(s.SentAt)or self.Game:Now())+v,
+Unparryable=s.Unparryable==true or s.Request~="AttackRing",
+Reach=p(s),
+Lead=s.Request=="FireKing"and s.Lead or h,
+Linger=s.Request=="FireKing"and s.Linger or q[s.Request]or q[s.Action]or 0.2,
 })
 end
 end
@@ -3661,45 +3734,45 @@ function e:Update()
 if#self.Active==0 then
 return
 end
-local r,s,t=self.Game:Character()
-local u=self.Game:Now()
-for v=#self.Active,1,-1 do
-local w=self.Active[v]
-local x=w.Mob.Parent and w.Mob:FindFirstChildOfClass("Humanoid")
-local y=w.Mob:FindFirstChild("HumanoidRootPart")
-if not x or x.Health<=0 or not y or u>w.HitAt+w.Linger then
-table.remove(self.Active,v)
-elseif r and s and(self.Enabled or self.Lesson)then
-local z=w.Shape.Contains(t.Position)
-if z or e.InReach(w,t.Position)then
-self:React(w,t,u,z)
+local s,t,u=self.Game:Character()
+local v=self.Game:Now()
+for w=#self.Active,1,-1 do
+local x=self.Active[w]
+local y=x.Mob.Parent and x.Mob:FindFirstChildOfClass("Humanoid")
+local z=x.Mob:FindFirstChild("HumanoidRootPart")
+if not y or y.Health<=0 or not z or v>x.HitAt+x.Linger then
+table.remove(self.Active,w)
+elseif s and t and(self.Enabled or self.Lesson)then
+local A=x.Shape.Contains(u.Position)
+if A or e.InReach(x,u.Position)then
+self:React(x,u,v,A)
 end
 end
 end
 end
-function e.InReach(q,r)
-local s=q.Mob:FindFirstChild("HumanoidRootPart")
-return q.Reach~=nil and not q.Unparryable and s~=nil
-and((s.Position-r)*i).Magnitude<=q.Reach
+function e.InReach(r,s)
+local t=r.Mob:FindFirstChild("HumanoidRootPart")
+return r.Reach~=nil and not r.Unparryable and t~=nil
+and((t.Position-s)*i).Magnitude<=r.Reach
 end
-function e:CanParry(r)
-if r.Unparryable or self.Settings.Mode=="Evade only"and not self.Lesson then
+function e:CanParry(s)
+if s.Unparryable or self.Settings.Mode=="Evade only"and not self.Lesson then
 return false
 end
-if r.Parried then
+if s.Parried then
 return true
 end
-local s=self.Game.Skills
+local t=self.Game.Skills
 return os.clock()>=self.NextParry
-and s.GetCooldown("Parry")<=math.max(r.HitAt-self.Game:Now()-g,0)
-and self.Game:Call(s.CanAfford,"Parry")
+and t.GetCooldown("Parry")<=math.max(s.HitAt-self.Game:Now()-g,0)
+and self.Game:Call(t.CanAfford,"Parry")
 end
-function e:React(r,s,t,u)
-local v=r.HitAt-t
-if self:CanParry(r)then
-local w=self.Game.Player:GetNetworkPing()
-if not r.Parried and v<=g+w then
-r.Parried=true
+function e:React(s,t,u,v)
+local w=s.HitAt-u
+if self:CanParry(s)then
+local x=self.Game.Player:GetNetworkPing()
+if not s.Parried and w<=g+x then
+s.Parried=true
 self.NextParry=os.clock()+0.3
 self.Parries+=1
 task.spawn(function()
@@ -3708,35 +3781,35 @@ end)
 end
 return
 end
-if u and self.Settings.Mode~="Parry only"and v<=h then
-if not r.Evaded then
-r.Evaded=true
+if v and self.Settings.Mode~="Parry only"and w<=s.Lead then
+if not s.Evaded then
+s.Evaded=true
 self.Evades+=1
 end
-self.Mover:EvadeTo(self:SafePoint(r,s.Position),math.max(v,0)+r.Linger)
+self.Mover:EvadeTo(self:SafePoint(s,t.Position),math.max(w,0)+s.Linger)
 end
 end
-function e:SafePoint(r,s)
-local t=e.Facing(r.Mob)
-local u=(t*CFrame.new(0,0,6)).Position
-local v=r.Shape.Contains(u)and r.Shape.Exit(s)or u
-local w=self.Mover:GroundY(Vector3.new(v.X,s.Y,v.Z),5)
-return Vector3.new(v.X,w or s.Y,v.Z)
+function e:SafePoint(s,t)
+local u=e.Facing(s.Mob)
+local v=(u*CFrame.new(0,0,6)).Position
+local w=s.Shape.Contains(v)and s.Shape.Exit(t)or v
+local x=self.Mover:GroundY(Vector3.new(w.X,t.Y,w.Z),5)
+return Vector3.new(w.X,x or t.Y,w.Z)
 end
-function e:Imminent(r)
-local _,_,u=self.Game:Character()
-local v=self.Game:Now()
-for _,x in u and self.Active or{}do
-if x.HitAt-v<r and x.Mob.Parent
-and x.Mob:FindFirstChild("HumanoidRootPart")
-and(x.Shape.Contains(u.Position)or e.InReach(x,u.Position))then
+function e:Imminent(s)
+local _,_,v=self.Game:Character()
+local w=self.Game:Now()
+for _,y in v and self.Active or{}do
+if y.HitAt-w<s and y.Mob.Parent
+and y.Mob:FindFirstChild("HumanoidRootPart")
+and(y.Shape.Contains(v.Position)or e.InReach(y,v.Position))then
 return true
 end
 end
 return false
 end
-function e:SetEnabled(r)
-self.Enabled=r
+function e:SetEnabled(s)
+self.Enabled=s
 table.clear(self.Active)
 end
 function e:Destroy()
@@ -6044,7 +6117,7 @@ end
 end
 table.insert(g,{
 Value=i.Name,
-Text=("%s  Lv %d%s"):format(j.displayName or i.Name,j.level,(j.boss or j.miniboss)and"  [Boss]"or""),
+Text=("%s  Lv %d%s"):format(j.displayName or i.Name,j.level,f.World:IsBoss(i.Name)and"  [Boss]"or""),
 Detail=("HP %d | %s"):format(j.health or 0,#k>0 and table.concat(k,", ")or"No item drops"),
 Level=j.level,
 })
@@ -6429,12 +6502,13 @@ a["Features/AutoWorldBoss"]=function()
 local d=c("Features/Feature")
 local e=c("Core/World")
 local f=d.extend("Auto World Boss",1.3)
-local g={[2]="Skaldris",[3]="Duneworm"}
+local g={[1]="FireKing",[2]="Skaldris",[3]="Duneworm"}
 local h=90
 local i=60
 function f.new(j,k)
 local self=d.init(f,j,k)
 self.Boss=g[workspace:GetAttribute("Floor")or 1]
+self.Title=self.Boss and(j.Game:MobData(self.Boss)or{}).displayName or self.Boss
 self.Damage,self.Required=0,0
 self.Unhook=j.Game:OnEffect(function(m)
 if typeof(m)=="table"and self.Boss then
@@ -6470,9 +6544,9 @@ return l and("%d:%02d"):format(l//60,l%60)or"unknown"
 end
 function f:Progress()
 if self.Required<=0 then
-return self.Boss
+return self.Title
 end
-return("%s, reward damage %d/%d"):format(self.Boss,self.Damage,self.Required)
+return("%s, reward damage %d/%d"):format(self.Title,self.Damage,self.Required)
 end
 function f:Step(k)
 if not self.Boss then
@@ -6494,13 +6568,13 @@ self.Target=n or self.Target
 end
 local o=self.Announced
 if not n and(not o or os.clock()-o.At>h)then
-self:SetStatus("%s is not here. Next spawn roll in %s",self.Boss,self:NextRoll())
+self:SetStatus("%s is not here. Next spawn roll in %s",self.Title,self:NextRoll())
 return 2
 elseif n and n:GetAttribute("Asleep")then
-self:SetStatus("%s is here but asleep. Joining when it wakes",self.Boss)
+self:SetStatus("%s is here but asleep. Joining when it wakes",self.Title)
 return 1
 elseif n and self.App.World:IsIgnored(n)then
-self:SetStatus("Could not damage %s, retrying soon",self.Boss)
+self:SetStatus("Could not damage %s, retrying soon",self.Title)
 return 2
 elseif self.Settings.LeaveWhenCredited and self:Credited()then
 self:SetStatus("Reward secured: %s",self:Progress())
@@ -6514,7 +6588,7 @@ self:Fight(n,self:Progress(),function()
 return k()and not(self.Settings.LeaveWhenCredited and self:Credited())
 end)
 elseif self:ReadyToFight(k)then
-self:SetStatus("Heading to %s",self.Boss)
+self:SetStatus("Heading to %s",self.Title)
 self.App.Travel:GoTo(o.Position,i,function()
 return k()and not self:Find()
 end)
@@ -7991,7 +8065,9 @@ local Y=X and K or J
 self.TowerRun=Y.new(self,self.Config:Section(X and"Sanctuary"or"Tower",{
 Bosses=table.clone(Y.Bosses),Enemies=table.clone(Y.Enemies),KillLimit=0,AttuneGate=false,
 }))
-self.WorldBoss=L.new(self,self.Config:Section("WorldBoss",{MinLevel=60,LeaveWhenCredited=false}))
+self.WorldBoss=L.new(self,
+(workspace:GetAttribute("Floor")or 1)==1 and self.Config:Section("WorldBoss1",{MinLevel=45,LeaveWhenCredited=false})
+or self.Config:Section("WorldBoss",{MinLevel=60,LeaveWhenCredited=false}))
 self.Krampus=M.new(self,self.Config:Section("Christmas",{KillLimit=0,Buy={}}))
 self.ServerHop=q.new(self,self.Config:Section("ServerHop",{MaxPing=150}))
 self.Features={self.ServerHop,self.Krampus,self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Mastery,self.Quest,self.Craft,self.Upgrade,self.Merge,self.Dismantle,self.Reroll,self.Spin}
