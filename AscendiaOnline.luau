@@ -332,7 +332,7 @@ a["Core/Body"]=function()
 local d={}
 d.__index=d
 function d.new()
-return setmetatable({Urgent=nil,Holder=nil,Waiting={}},d)
+return setmetatable({Urgent=nil,Holder=nil,Waiting={},Reserved=nil},d)
 end
 function d:HighestWaiting()
 local f=nil
@@ -343,14 +343,22 @@ end
 end
 return f
 end
+function d:Reserve(f,g)
+self.Reserved={Feature=f,Until=os.clock()+g}
+end
+function d:IsReserved(f)
+local g=self.Reserved
+return g~=nil and g.Feature.Enabled and os.clock()<g.Until
+and g.Feature.Priority>f.Priority
+end
 function d:Acquire(f,g)
 if self.Holder==f then
 return true
 end
 self.Waiting[f]=true
 while g()do
-if not self.Holder and self:HighestWaiting()==f then
-self.Waiting[f]=nil
+if not self.Holder and self:HighestWaiting()==f and not self:IsReserved(f)then
+self.Waiting[f],self.Reserved=nil,nil
 self.Holder=f
 return true
 end
@@ -424,6 +432,7 @@ local x="AscendiaWalk"
 function g.new(y)
 local self=setmetatable({Game=y,Active=false,Settled=false,PressedAt=0,DashAt=0,Dashes=0},g)
 self.Urgent=nil
+self.Avoid=nil
 self.Focus=nil
 self.Bind=x..os.clock()
 local A=pcall(d.BindToRenderStep,d,self.Bind,Enum.RenderPriority.Input.Value+1,function()
@@ -517,6 +526,9 @@ end
 local H=((A and A.Point or z.Position)-D.Position)*h
 local I=H.Magnitude>0.05 and H.Unit or Vector3.zero
 F=A and math.max(A.Remaining,F)or F
+if A and not A.Jump and self.Avoid then
+I=self.Avoid(D.Position,I,z.Position,C.WalkSpeed)
+end
 if A and A.Jump then
 C.Jump=true
 end
@@ -547,6 +559,12 @@ end
 self:Halt(A)
 end
 end
+function g:Release()
+if self.Active then
+self:Stop()
+end
+self.StoppedAt=nil
+end
 function g:CoolDown()
 if not self.StoppedAt or os.clock()-self.StoppedAt<p then
 return
@@ -571,479 +589,840 @@ end
 end
 return g
 end
+a["Core/Regions"]=function()
+local d={}
+d.__index=d
+local e=Vector3.new(1,0,1)
+local f=170
+local g=23
+local h=2
+local i={
+Death={Cost=60,Keep=600},
+Blocked={Cost=20,Keep=300},
+}
+local j,k=4,24
+local l=450
+local m=2500
+local n=0.002
+local o=40
+local p=12
+local q=180
+local r=2
+local function s(t)
+return math.round(t.X/f),math.round(t.Z/f)
+end
+local function t(u,v)
+return("%d,%d"):format(u,v)
+end
+local function u(v)
+return Vector3.new(v.X*f,0,v.Z*f)
+end
+function d.new()
+return setmetatable({
+Dangers=nil,
+Marks={},Costs={},Signature="",Cache={},Cached=0,CheckAt=0,Searches=0,
+},d)
+end
+function d:Mark(w,x)
+local y,z=s(w)
+self.Marks[t(y,z)..x]={Key=t(y,z),Kind=x,Until=os.clock()+i[x].Keep}
+self.CheckAt=0
+if x=="Death"then
+self.Trip=nil
+end
+end
+function d:Refresh()
+local w=os.clock()
+if w<self.CheckAt then
+return
+end
+self.CheckAt=w+h
+local x={}
+for _,z in self.Dangers and self.Dangers()or{}do
+local A=t(s(z))
+x[A]=math.min((x[A]or 0)+j,k)
+end
+for y,z in self.Marks do
+if z.Until<w then
+self.Marks[y]=nil
+else
+x[z.Key]=(x[z.Key]or 0)+i[z.Kind].Cost
+end
+end
+local y={}
+for z,A in x do
+table.insert(y,z.."="..A)
+end
+table.sort(y)
+local z=table.concat(y,";")
+if z~=self.Signature then
+self.Signature,self.Costs,self.Cache,self.Cached=z,x,{},0
+end
+end
+local function v(w,x)
+table.insert(w,x)
+local y=#w
+while y>1 do
+local z=y//2
+if w[z].F<=w[y].F then
+break
+end
+w[z],w[y]=w[y],w[z]
+y=z
+end
+end
+local function w(x)
+local y,z=x[1],table.remove(x)
+if#x>0 then
+x[1]=z
+local A=1
+while true do
+local B=A*2
+if B>#x then
+break
+elseif B<#x and x[B+1].F<x[B].F then
+B+=1
+end
+if x[A].F<=x[B].F then
+break
+end
+x[A],x[B]=x[B],x[A]
+A=B
+end
+end
+return y
+end
+function d:Search(y,z,A,B)
+self.Searches+=1
+local C=self.Costs
+local function D(E,F)
+return math.sqrt((A-E)^2+(B-F)^2)*f/g
+end
+local E={X=y,Z=z,G=0,F=D(y,z)}
+local F,G,H={[t(y,z)]=E},{E},0
+local I,J=t(A,B),os.clock()+n
+while#G>0 and H<m do
+local K=w(G)
+if not K.Done then
+K.Done=true
+H+=1
+if K.X==A and K.Z==B then
+local L={}
+while K do
+table.insert(L,1,K)
+K=K.Parent
+end
+return L
+end
+for L= -1,1 do
+for M= -1,1 do
+if L~=0 or M~=0 then
+local N,O=K.X+L,K.Z+M
+local P=t(N,O)
+local Q=K.G+math.sqrt(L*L+M*M)*f/g+(P~=I and C[P]or 0)
+local R=F[P]
+if not R or Q<R.G then
+local S={X=N,Z=O,G=Q,F=Q+D(N,O),Parent=K}
+F[P]=S
+v(G,S)
+end
+end
+end
+end
+if H%32==0 and os.clock()>J then
+task.wait()
+J=os.clock()+n
+end
+end
+end
+return nil
+end
+function d:Route(y,z)
+local A,B=s(y)
+local C,D=s(z)
+local E=t(A,B)..">"..t(C,D)
+local F=self.Cache
+if F[E]==nil then
+if self.Cached>=o then
+F,self.Cached={},0
+self.Cache=F
+end
+F[E]=self:Search(A,B,C,D)or false
+self.Cached+=1
+end
+return F[E]or nil
+end
+function d:Crosses(y,z,A)
+local B=(z-y)*e
+local C,D=t(s(y)),t(s(A))
+local E=math.max(math.ceil(B.Magnitude/(f/4)),1)
+for F=0,E do
+local G=t(s(y+B*(F/E)))
+if G~=C and G~=D and self.Costs[G]then
+return true
+end
+end
+return false
+end
+function d:Straight(y,z)
+local A=(z-y)*e
+local B=A.Magnitude/g
+local C={[t(s(y))]=true,[t(s(z))]=true}
+local D=math.max(math.ceil(A.Magnitude/(f/4)),1)
+for E=0,D do
+local F=t(s(y+A*(E/D)))
+if not C[F]then
+C[F]=true
+B+=self.Costs[F]or 0
+end
+end
+return B
+end
+function d:Decide(y,z,A)
+local B={Goal=A,Index=1,Repeats=0,Until=os.clock()+q}
+self.Trip=B
+if next(self.Costs)~=nil and self:Crosses(y,z,z)then
+local C=self:Route(y,z)
+if C and self:Straight(y,z)-C[#C].G>=p then
+B.Route=C
+end
+end
+return B
+end
+function d:Next(y,z)
+self:Refresh()
+local A,B=t(s(z)),self.Trip
+if not B or B.Goal~=A or os.clock()>B.Until then
+B=self:Decide(y,z,A)
+end
+local C=B.Route
+if not C then
+return nil
+end
+local D,E=B.Index,math.huge
+for F=B.Index,#C do
+local G=((u(C[F])-y)*e).Magnitude
+if G<E then
+D,E=F,G
+end
+end
+B.Repeats=D>B.Index and 0 or B.Repeats+1
+B.Index=D
+if E>f*2 or B.Repeats>r then
+B.Route=nil
+return nil
+end
+local F=nil
+for G=D+1,#C-1 do
+local H=u(C[G])
+if((H-y)*e).Magnitude>l or F and self:Crosses(y,H,z)then
+break
+end
+F=H
+end
+return F and Vector3.new(F.X,y.Y,F.Z)
+end
+function d:GiveUp()
+if self.Trip then
+self.Trip.Route=nil
+end
+end
+return d
+end
 a["Core/Navigator"]=function()
 local d=game:GetService("PathfindingService")
-local e={}
-e.__index=e
-local f=Vector3.new(1,0,1)
-local g={Water=12}
-local h={AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=8,Costs=g}
-local i={AgentRadius=4,AgentHeight=9,AgentCanJump=true,WaypointSpacing=12,Costs=g}
-local j=450
-local k=700
-local l=170
-local m=5
-local n=60
-local o=8
-local p=20
-local q=12
-local r=3
-local s=40
-local t=420
-local u={450,250,120}
-local v={0,30,-30,60,-60,100,-100}
-local w=140
-local x=10
-local y=40
-local z=8
-local A=40
-local B=7
-local C=50
-local D=400
-local E=12
-local F=36
-local G=60
-local H=25
-local I=6
-local J=1
-local K=3
-local function L(M,N)
-return((M-N)*f).Magnitude
+local e=c("Core/Regions")
+local f={}
+f.__index=f
+local g=Vector3.new(1,0,1)
+local h={Water=12}
+local i={AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=8,Costs=h}
+local j={AgentRadius=4,AgentHeight=9,AgentCanJump=true,WaypointSpacing=12,Costs=h}
+local k=450
+local l=700
+local m=170
+local n=5
+local o=60
+local p=8
+local q=20
+local r=12
+local s=3
+local t=40
+local u=420
+local v={450,250,120}
+local w={0,30,-30,60,-60,100,-100}
+local x=140
+local y=10
+local z=40
+local A=8
+local B=40
+local C=7
+local D=50
+local E=400
+local F=12
+local G=36
+local H=60
+local I=25
+local J=6
+local K=1
+local L=3
+local M=0.45
+local N,O=350,20
+local P={95,190,285}
+local Q=30
+local R=16
+local S,T=180,45
+local U=250
+local V=2.5
+local function W(X,Y)
+return((X-Y)*g).Magnitude
 end
-local function M(N,O,P)
-local Q=(P-O)*f
-local R=Q.Magnitude
-if R<0.1 then
-return L(N,P)
+local function X(Y,Z,aa)
+local ab=(aa-Z)*g
+local ac=ab.Magnitude
+if ac<0.1 then
+return W(Y,aa)
 end
-local S=math.clamp(((N-O)*f):Dot(Q)/(R*R),0,1)
-return L(N,O+Q*S)
+local ad=math.clamp(((Y-Z)*g):Dot(ab)/(ac*ac),0,1)
+return W(Y,Z+ab*ad)
 end
-function e.new(N)
-local self=setmetatable({Mover=N,Version=0,Plans=0,Passages={}},e)
+function f.new(Y)
+local self=setmetatable({Mover=Y,Version=0,Plans=0,Passages={},Links={},Active=0,EscapeAt=0,Escapes=0,Repaths=0,Watching={}},f)
+self.Regions=e.new()
 self:Reset()
 return self
 end
-function e:Reset()
+function f:Reset()
 self.Version+=1
+self:Unwatch()
 self.Goal,self.Path,self.Computing,self.Blocked=nil,nil,false,false
 self.NextPlan,self.Failures,self.Stuck,self.CurvedUntil=0,0,0,0
 self.CheckAt,self.SightAt,self.Sight=nil,0,false
 self.Visited,self.Closest,self.Legs={},math.huge,0
 self.Bend,self.AimPath,self.HopTo=0,nil,nil
 end
-function e:Compute(O,P,Q)
-local R=d:CreatePath(Q)
-local S=pcall(R.ComputeAsync,R,O,P)
-if not S or R.Status~=Enum.PathStatus.Success then
+function f:Compute(Z,aa,ab)
+while self.Active>=R do
+task.wait()
+end
+self.Active+=1
+local ac=d:CreatePath(ab)
+local ad=pcall(ac.ComputeAsync,ac,Z,aa)
+self.Active-=1
+if not ad or ac.Status~=Enum.PathStatus.Success then
 return nil
 end
-local T,U={Points={},Jumps={},Length=0},O
-for V,W in R:GetWaypoints()do
-T.Points[V]=W.Position
-T.Jumps[V]=W.Action==Enum.PathWaypointAction.Jump
-T.Length+=(W.Position-U).Magnitude
-U=W.Position
+local ae,af={Points={},Jumps={},Length=0},Z
+for ag,ah in ac:GetWaypoints()do
+ae.Points[ag]=ah.Position
+ae.Jumps[ag]=ah.Action==Enum.PathWaypointAction.Jump
+ae.Length+=(ah.Position-af).Magnitude
+af=ah.Position
 end
-return#T.Points>0 and T or nil
+ae.Sources={{Path=ac,Points=ae.Points}}
+return#ae.Points>0 and ae or nil
 end
-function e:Ground(O)
-for _,Q in{60,200}do
-local R=self.Mover:GroundY(O,Q)
-if R then
-return Vector3.new(O.X,R-3,O.Z)
+function f:Link(Z,aa)
+local ab=("%d,%d,%d>%d,%d,%d"):format(Z.X,Z.Y,Z.Z,aa.X,aa.Y,aa.Z)
+local ac=self.Links[ab]
+if ac and os.clock()<ac.Until then
+return ac.Path
+end
+local ad=self:Compute(Z,aa,i)
+self.Links[ab]={Path=ad,Until=os.clock()+(ad and S or T)}
+return ad
+end
+function f:PruneLinks()
+local Z=os.clock()
+for aa,ab in self.Links do
+if ab.Until<Z then
+self.Links[aa]=nil
 end
 end
-return nil
 end
-function e:Search(O,P)
-local Q,R=self.Version,os.clock()+o
-local S={Position=O,Cost=0,Guess=L(P,O)}
-local T,U,V,W={},{S},nil,0
-local function X(Y,Z,aa)
-local ab=self:Compute(Y.Position,Z,h)
-local ac=ab and Y.Cost+ab.Length
-if not ab then
+function f:Unwatch()
+for _,aa in self.Watching do
+aa:Disconnect()
+end
+table.clear(self.Watching)
+end
+function f:Watch(Z)
+for _,ab in Z.Sources or{}do
+local ac=ab.Path.Blocked
+if ac then
+table.insert(self.Watching,ac:Connect(function(ad)
+self:OnBlocked(ab.Points[ad])
+end))
+end
+end
+end
+function f:Obstructed(Z,aa)
+self.Mover:UpdateGround()
+for _,ac in{1.5,4}do
+local ad=Vector3.new(0,ac,0)
+local ae=workspace:Raycast(Z+ad,aa-Z,self.Mover.Ray)
+if ae and ae.Instance~=workspace.Terrain then
+return true
+end
+end
+return self.Mover:GroundY(aa+Vector3.new(0,s,0))==nil
+end
+function f:OnBlocked(Z)
+local aa=self.Path
+if not aa or not Z then
 return
-elseif not aa then
-if not V or ac<V.Cost then
-V={Parent=Y,Path=ab,Cost=ac}
 end
-elseif not T[aa]or ac<T[aa].Cost then
-T[aa]={Position=Z,Cost=ac,Guess=ac+L(P,Z),Parent=Y,Path=ab}
-table.insert(U,T[aa])
+for ab=aa.Index,#aa.Points do
+if aa.Points[ab]==Z then
+if not self:Obstructed(aa.Points[ab-1]or Z,Z)then
+return
+end
+self.Repaths+=1
+table.clear(self.Links)
+self.Regions:Mark(Z,"Blocked")
+self.Path=nil
+self.CurvedUntil=os.clock()+3
+return
 end
 end
-while#U>0 and W<n and os.clock()<R and self.Version==Q do
-table.sort(U,function(Y,Z)
-return Y.Guess>Z.Guess
+end
+function f:Ground(Z)
+for _,ab in{60,200}do
+local ac=self.Mover:GroundY(Z,ab)
+if ac then
+return Vector3.new(Z.X,ac-3,Z.Z)
+end
+end
+for _,ab in P do
+local ac=self.Mover:GroundY(Z-Vector3.new(0,ab,0),50)
+if ac then
+return Vector3.new(Z.X,ac-3,Z.Z)
+end
+end
+return nil
+end
+function f:Search(Z,aa,ab)
+local ac,ad=self.Version,os.clock()+p
+local ae={Position=Z,Cost=0,Guess=W(aa,Z)}
+local af,ag,ah,ai={},{ae},nil,0
+self:PruneLinks()
+local function aj(ak,al,am)
+local an=self:Link(ak.Position,al)
+local ao=an and ak.Cost+an.Length
+if not an then
+return
+elseif not am then
+if not ah or ao<ah.Cost then
+ah={Parent=ak,Path=an,Cost=ao}
+end
+elseif not af[am]or ao<af[am].Cost then
+af[am]={Position=al,Cost=ao,Guess=ao+W(aa,al),Parent=ak,Path=an}
+table.insert(ag,af[am])
+end
+end
+while not(ab and ah)and#ag>0 and ai<o and os.clock()<ad and self.Version==ac do
+table.sort(ag,function(ak,al)
+return ak.Guess>al.Guess
 end)
-if V and U[#U].Guess>=V.Cost then
+if ah and ag[#ag].Guess>=ah.Cost then
 break
 end
-local Y=0
-local function Z(...)
-Y+=1
+local ak=0
+local function al(...)
+ak+=1
 task.spawn(function(...)
-pcall(X,...)
-Y-=1
+pcall(aj,...)
+ak-=1
 end,...)
 end
-for _=1,math.min(m,#U)do
-local ab=table.remove(U)
-W+=1
-if L(P,ab.Position)<=j then
-Z(ab,P)
+for _=1,math.min(n,#ag)do
+local an=table.remove(ag)
+ai+=1
+if ab and W(aa,an.Position)<=ae.Guess-ab then
+ah=ah and ah.Cost<=an.Cost and ah or an
+break
 end
-local ac,ad=math.round(ab.Position.X/l),math.round(ab.Position.Z/l)
-for ae= -1,1 do
-for af= -1,1 do
-local ag=(ac+ae)..","..(ad+af)
-local ah=Vector3.new((ac+ae)*l,ab.Position.Y,(ad+af)*l)
-local ai=T[ag]
-if L(ah,ab.Position)>20 and L(ah,O)<k*1.2
-and not(ai and ai.Cost<=ab.Cost+L(ah,ab.Position))then
-local aj=ai and ai.Position or self:Ground(ah)
-if aj then
-Z(ab,aj,ag)
+if W(aa,an.Position)<=k then
+al(an,aa)
+end
+local ao,ap=math.round(an.Position.X/m),math.round(an.Position.Z/m)
+for aq= -1,1 do
+for ar= -1,1 do
+local as=(ao+aq)..","..(ap+ar)
+local at=Vector3.new((ao+aq)*m,an.Position.Y,(ap+ar)*m)
+local au=af[as]
+if W(at,an.Position)>20 and W(at,Z)<l*1.2
+and not(au and au.Cost<=an.Cost+W(at,an.Position))then
+local av=au and au.Position or self:Ground(at)
+if av then
+al(an,av,as)
 end
 end
 end
 end
 end
-while Y>0 and os.clock()<R do
+while ak>0 and os.clock()<ad do
 task.wait()
 end
 end
-if not V then
-if self.Version~=Q then
+if not ah then
+if ab or self.Version~=ac then
 return nil
 end
-local Y,Z=self:Edge(P,O),math.huge
-for _,ab in e.Values(T,S)do
-local ac=L(ab.Position,Y)+ab.Cost*0.1
-if ac<Z then
-V,Z=ab,ac
+local ak,al=self:Edge(aa,Z),math.huge
+for _,an in f.Values(af,ae)do
+local ao=W(an.Position,ak)+an.Cost*0.1
+if ao<al then
+ah,al=an,ao
 end
 end
-table.insert(self.Passages,{From=V.Position,To=Y})
-return e.Join(V,O,Y)
+table.insert(self.Passages,{From=ah.Position,To=ak})
+return f.Join(ah,Z,ak)
 end
-return e.Join(V,O)
+return f.Join(ah,Z)
 end
-function e.Values(N,O)
-local P={O}
-for _,R in N do
-table.insert(P,R)
+function f.Values(Y,Z)
+local aa={Z}
+for _,ac in Y do
+table.insert(aa,ac)
 end
-return P
+return aa
 end
-function e:Level(O)
-for P=0,7 do
-local Q=P*math.pi/4
-local R=self.Mover:GroundY(O+Vector3.new(math.cos(Q)*q,r,math.sin(Q)*q),6)
-if not R or math.abs(R-r-O.Y)>5 then
+function f:Level(Z)
+for aa=0,7 do
+local ab=aa*math.pi/4
+local ac=self.Mover:GroundY(Z+Vector3.new(math.cos(ab)*r,s,math.sin(ab)*r),6)
+if not ac or math.abs(ac-s-Z.Y)>5 then
 return false
 end
 end
 return true
 end
-function e:Edge(O,P)
-local Q,R,S=((P-O)*f).Unit,O,O.Y
-for T=p,math.min(L(O,P),t),p do
-local U=O+Q*T
-local V=self.Mover:GroundY(Vector3.new(U.X,S,U.Z),12)
-local W=V and Vector3.new(U.X,V-3,U.Z)
-if not W or not self:Compute(W,O,h)then
+function f:Edge(Z,aa)
+local ab,ac,ad=((aa-Z)*g).Unit,Z,Z.Y
+for ae=q,math.min(W(Z,aa),u),q do
+local af=Z+ab*ae
+local ag=self.Mover:GroundY(Vector3.new(af.X,ad,af.Z),12)
+local ah=ag and Vector3.new(af.X,ag-3,af.Z)
+if not ah or not self:Compute(ah,Z,i)then
 break
 end
-S=W.Y
-if self:Level(W)then
-R=W
+ad=ah.Y
+if self:Level(ah)then
+ac=ah
 end
 end
-return R
+return ac
 end
-function e:KnownPassage(O,P)
-for Q=#self.Passages,1,-1 do
-local R=self.Passages[Q]
-if R.UsedAt and os.clock()-R.UsedAt<s then
-table.remove(self.Passages,Q)
-elseif L(R.To,P)<=j and L(R.From,O)<=j and self:Compute(R.To,P,h)then
-local S=L(R.From,O)<5 and{Points={O},Jumps={false},Length=0}
-or self:Compute(O,R.From,h)
-if S then
-S.HopTo=R.To
-return S
+function f:KnownPassage(Z,aa)
+for ab=#self.Passages,1,-1 do
+local ac=self.Passages[ab]
+if ac.UsedAt and os.clock()-ac.UsedAt<t then
+table.remove(self.Passages,ab)
+elseif W(ac.To,aa)<=k and W(ac.From,Z)<=k and self:Compute(ac.To,aa,i)then
+local ad=W(ac.From,Z)<5 and{Points={Z},Jumps={false},Length=0}
+or self:Compute(Z,ac.From,i)
+if ad then
+ad.HopTo=ac.To
+return ad
 end
 end
 end
 return nil
 end
-function e.Join(N,O,P)
-local Q,R={},N
-while R.Path do
-table.insert(Q,1,R.Path)
-R=R.Parent
+function f.Join(Y,Z,aa)
+local ab,ac={},Y
+while ac.Path do
+table.insert(ab,1,ac.Path)
+ac=ac.Parent
 end
-local S={Points={O},Jumps={false},Length=N.Cost,HopTo=P}
-for _,U in Q do
-table.move(U.Points,1,#U.Points,#S.Points+1,S.Points)
-table.move(U.Jumps,1,#U.Jumps,#S.Jumps+1,S.Jumps)
+local ad={Points={Z},Jumps={false},Length=Y.Cost,HopTo=aa,Sources={}}
+for _,af in ab do
+table.move(af.Points,1,#af.Points,#ad.Points+1,ad.Points)
+table.move(af.Jumps,1,#af.Jumps,#ad.Jumps+1,ad.Jumps)
+table.move(af.Sources,1,#af.Sources,#ad.Sources+1,ad.Sources)
 end
-return S
+return ad
 end
-function e:Plan(O,P,Q)
-local R=L(P,O)
-local S=Q and i or h
-if R<=k then
-local T=self.Mover:GroundY(P,1)
-local U=T and Vector3.new(P.X,T-3,P.Z)or P
-local V=self:Compute(O,U,S)or Q and self:Compute(O,U,h)
-S=h
-for W=0,R<=j and 5 or 0 do
-if V then
-V.Complete=true
-return V
+function f:Plan(Z,aa,ab)
+local ac=W(aa,Z)
+local ad=ab and j or i
+local ae=ac>U and self.Regions:Next(Z,aa)
+local af=ae and self:Ground(ae)
+local ag=af and self:Compute(Z,af,ad)
+if ag and ag.Length<=W(af,Z)*V then
+return ag
+elseif ae then
+self.Regions:GiveUp()
 end
-local X=W*math.pi/3
-local Y=self:Ground(U+Vector3.new(math.cos(X),0,math.sin(X))*B)
-V=Y and self:Compute(O,Y,S)
+if ac<=l then
+local ah=self.Mover:GroundY(aa,1)
+local ai=ah and Vector3.new(aa.X,ah-3,aa.Z)or aa
+local aj=self:Compute(Z,ai,ad)or ab and self:Compute(Z,ai,i)
+ad=i
+for ak=0,ac<=k and 5 or 0 do
+if aj then
+aj.Complete=true
+return aj
 end
-V=V or self:KnownPassage(O,U)or self:Search(O,U)
-if V then
-V.Complete=true
-return V
+local al=ak*math.pi/3
+local am=self:Ground(ai+Vector3.new(math.cos(al),0,math.sin(al))*C)
+aj=am and self:Compute(Z,am,ad)
 end
-end
-local T=((P-O)*f).Unit
-for _,V in u do
-local W,X=nil,math.huge
-for _,Z in v do
-if V<R or Z~=0 then
-local aa=math.rad(Z)
-local ab,ac=math.cos(aa),math.sin(aa)
-local ad=Vector3.new(T.X*ab+T.Z*ac,0,T.Z*ab-T.X*ac)
-local ae=self:Ground(O+ad*V)
-local af=ae and self:Compute(O,ae,S)
-if af then
-local ag=af.Length+L(P,ae)*1.3
-for _,ai in self.Visited do
-if L(ai,ae)<C then
-ag+=D
+aj=aj or self:KnownPassage(Z,ai)or self:Search(Z,ai)
+if aj then
+aj.Complete=true
+return aj
 end
 end
-if Z==0 and ag<R*1.4 then
-return af
-elseif ag<X then
-W,X=af,ag
+local ah=((aa-Z)*g).Unit
+local function ai()
+if ac<=k or os.clock()<self.EscapeAt then
+return nil
+end
+local aj=self:Search(Z,aa,N)
+self.EscapeAt=aj and 0 or os.clock()+O
+self.Escapes+=aj and 1 or 0
+return aj
+end
+for _,ak in v do
+local al=ak==v[2]and ai()
+if al then
+return al
+end
+local am,an=nil,math.huge
+for _,ap in w do
+if ak<ac or ap~=0 then
+local aq=math.rad(ap)
+local ar,as=math.cos(aq),math.sin(aq)
+local at=Vector3.new(ah.X*ar+ah.Z*as,0,ah.Z*ar-ah.X*as)
+local au=self:Ground(Z+at*ak)
+local av=au and self:Compute(Z,au,ad)
+if av then
+local aw=av.Length+W(aa,au)*1.3
+for _,ay in self.Visited do
+if W(ay,au)<D then
+aw+=E
+end
+end
+if ap==0 and aw<ac*1.4 then
+return av
+elseif aw<an then
+am,an=av,aw
 end
 end
 end
 end
-if W then
-return W
+if am then
+local ao=ac-W(aa,am.Points[#am.Points])
+return ao<am.Length*M and ai()or am
 end
 end
 return nil
 end
-function e:Request(O,P,Q,R)
+function f:Request(Z,aa,ab,ac)
 if self.Computing or os.clock()<self.NextPlan then
 return
 end
 self.Computing=true
 self.Plans+=1
-local S,T=self.Version,self.Path
+local ad,ae=self.Version,self.Path
 task.spawn(function()
-local U,V=pcall(self.Plan,self,O,P,Q)
-if self.Version~=S then
+local af,ag=pcall(self.Plan,self,Z,aa,ab)
+if self.Version~=ad then
 return
 end
 self.Computing=false
 self.NextPlan=os.clock()+0.5
-if not U or not V then
+if not af or not ag then
 self.Failures+=1
-self.Blocked=self.Blocked or not R and self.Failures>=2
+self.Blocked=self.Blocked or not ac and self.Failures>=2
 return
 end
 self.Failures=0
-local W=V.Points[#V.Points]
-if not V.Complete then
-local X=L(P,W)
-table.insert(self.Visited,W)
-self.Legs=X<self.Closest-20 and 0 or self.Legs+1
-self.Closest=math.min(self.Closest,X)
-self.Blocked=self.Blocked or self.Legs>E
+local ah=ag.Points[#ag.Points]
+if not ag.Complete then
+local ai=W(aa,ah)
+table.insert(self.Visited,ah)
+self.Legs=ai<self.Closest-20 and 0 or self.Legs+1
+self.Closest=math.min(self.Closest,ai)
+self.Blocked=self.Blocked or self.Legs>F
 end
-if R and self.Path==T then
-for X,Y in V.Points do
-table.insert(T.Points,Y)
-table.insert(T.Jumps,V.Jumps[X])
+if ac and self.Path==ae then
+for ai,aj in ag.Points do
+table.insert(ae.Points,aj)
+table.insert(ae.Jumps,ag.Jumps[ai])
 end
-T.Complete,T.Goal,T.HopTo=V.Complete,P,V.HopTo
-elseif not R then
-V.Goal,V.Index=P,1
-self.Path=V
+ae.Complete,ae.Goal,ae.HopTo=ag.Complete,aa,ag.HopTo
+self:Watch(ag)
+elseif not ac then
+ag.Goal,ag.Index=aa,1
+self:Unwatch()
+self.Path=ag
+self:Watch(ag)
 end
 end)
 end
-function e:Clear(O,P)
+function f:Clear(Z,aa)
 if os.clock()<self.SightAt then
 return self.Sight
 end
 self.SightAt=os.clock()+0.2
 self.Sight=false
-local Q=P-O
-if math.abs(Q.Y)>5 then
+local ab=aa-Z
+if math.abs(ab.Y)>5 then
 return false
 end
 self.Mover:UpdateGround()
-for _,S in{0,-1.5}do
-if workspace:Raycast(O+Vector3.new(0,S,0),Q,self.Mover.Ray)then
+for _,ad in{0,-1.5}do
+if workspace:Raycast(Z+Vector3.new(0,ad,0),ab,self.Mover.Ray)then
 return false
 end
 end
-for _,S in{0.33,0.66}do
-local T=self.Mover:GroundY(O+Q*S,3)
-if not T or math.abs(T-(O.Y+Q.Y*S))>5 then
+for _,ad in{0.33,0.66}do
+local ae=self.Mover:GroundY(Z+ab*ad,3)
+if not ae or math.abs(ae-(Z.Y+ab.Y*ad))>5 then
 return false
 end
 end
 self.Sight=true
 return true
 end
-function e:CheckStuck(O)
-local P=os.clock()
+function f:CheckStuck(Z)
+local aa=os.clock()
 if not self.CheckAt then
-self.CheckAt,self.CheckFrom=P,O
-elseif P-self.CheckAt>=J then
-if(O-self.CheckFrom).Magnitude<K then
+self.CheckAt,self.CheckFrom=aa,Z
+elseif aa-self.CheckAt>=K then
+if(Z-self.CheckFrom).Magnitude<L then
 self.Stuck+=1
 if self.Stuck%2==0 then
-self.Path,self.CurvedUntil=nil,P+6
+self.Path,self.CurvedUntil=nil,aa+6
+if self.Goal and W(self.Goal,Z)>Q then
+self.Regions:Mark(Z,"Blocked")
+end
 end
 self.Blocked=self.Blocked or self.Stuck>=6
 else
 self.Stuck=0
 end
-self.CheckAt,self.CheckFrom=P,O
+self.CheckAt,self.CheckFrom=aa,Z
 end
 return self.Stuck>0
 end
-function e.CatchUp(N,O)
-local P,Q=nil,H
-for R=N.Index,math.min(N.Index+6,#N.Points)do
-local S=L(N.Points[R],O)
-if S<Q then
-P,Q=R,S
+function f.CatchUp(Y,Z)
+local aa,ab=nil,I
+for ac=Y.Index,math.min(Y.Index+6,#Y.Points)do
+local ad=W(Y.Points[ac],Z)
+if ad<ab then
+aa,ab=ac,ad
 end
 end
-N.Index=P or N.Index
+Y.Index=aa or Y.Index
 end
-function e:LookAhead(O,P)
-local Q=os.clock()
-if self.AimPath==O and Q<self.AimAt and self.Aim>=O.Index then
-return math.min(self.Aim,#O.Points)
+function f:LookAhead(Z,aa)
+local ab=os.clock()
+if self.AimPath==Z and ab<self.AimAt and self.Aim>=Z.Index then
+return math.min(self.Aim,#Z.Points)
 end
 self.Mover:UpdateGround()
-local R=O.Index
-for S=O.Index+1,#O.Points do
-local T=O.Points[S]+Vector3.new(0,4,0)-P
-if(T*f).Magnitude>F or workspace:Raycast(P,T,self.Mover.Ray)then
+local ac=Z.Index
+for ad=Z.Index+1,#Z.Points do
+local ae=Z.Points[ad]+Vector3.new(0,4,0)-aa
+if(ae*g).Magnitude>G or workspace:Raycast(aa,ae,self.Mover.Ray)then
 break
 end
-R=S
+ac=ad
 end
-self.AimPath,self.Aim,self.AimAt=O,R,Q+0.1
-return R
+self.AimPath,self.Aim,self.AimAt=Z,ac,ab+0.1
+return ac
 end
-function e.BendAhead(N,O)
-local P,Q,R,S=N.Points,nil,0,0
-local T=O
-for U=N.Index,#P do
-local V=(P[U]-T)*f
-if V.Magnitude>4 then
-Q=Q or V.Unit
-S=math.max(S,math.deg(math.acos(math.clamp(Q:Dot(V.Unit),-1,1))))
-R+=V.Magnitude
-T=P[U]
-if R>G then
+function f.BendAhead(Y,Z)
+local aa,ab,ac,ad=Y.Points,nil,0,0
+local ae=Z
+for af=Y.Index,#aa do
+local ag=(aa[af]-ae)*g
+if ag.Magnitude>4 then
+ab=ab or ag.Unit
+ad=math.max(ad,math.deg(math.acos(math.clamp(ab:Dot(ag.Unit),-1,1))))
+ac+=ag.Magnitude
+ae=aa[af]
+if ac>H then
 break
 end
 end
 end
-return S
+return ad
 end
-function e:Steer(O,P,Q)
-local R=L(P,O)
-if self.Goal and L(P,self.Goal)>math.max(z,R*0.15)then
+function f:Steer(Z,aa,ab)
+local ac=W(aa,Z)
+if self.Goal and W(aa,self.Goal)>math.max(A,ac*0.15)then
 self.Closest,self.Legs=math.huge,0
 table.clear(self.Visited)
 self.Goal=nil
 end
-self.Goal=self.Goal or P
-if os.clock()>self.CurvedUntil and(R<=x or R<=y and self:Clear(O,P))then
+self.Goal=self.Goal or aa
+if os.clock()>self.CurvedUntil and(ac<=y or ac<=z and self:Clear(Z,aa))then
 self.Path,self.Bend=nil,0
-return P,self:CheckStuck(O),R
+return aa,self:CheckStuck(Z),ac
 end
-local S=self.Path
-if not S or S.Goal~=self.Goal then
-self:Request(O,self.Goal,Q)
+local ad=self.Path
+if not ad or ad.Goal~=self.Goal then
+self:Request(Z,self.Goal,ab)
 end
-if not S then
+if not ad then
 self.CheckAt=nil
-return nil,false,R
+return nil,false,ac
 end
-local T,U=S.Points,Q and 10 or 4
-if Q then
-e.CatchUp(S,O)
+local ae,af=ad.Points,ab and 10 or 4
+if ab then
+f.CatchUp(ad,Z)
 end
-while S.Index<#T do
-local V,W=T[S.Index],T[S.Index-1]
-local X=L(V,O)
-local Y=W and X<12 and((O-V)*f):Dot((V-W)*f)>0
-if X>U and not Y then
+while ad.Index<#ae do
+local ag,ah=ae[ad.Index],ae[ad.Index-1]
+local ai=W(ag,Z)
+local aj=ah and ai<12 and((Z-ag)*g):Dot((ag-ah)*g)>0
+if ai>af and not aj then
 break
 end
-S.Index+=1
+ad.Index+=1
 end
-local V=T[#T]
-local W=L(T[S.Index],O)
-if M(O,T[S.Index-1]or T[S.Index],T[S.Index])>A then
+local ag=ae[#ae]
+local ah=W(ae[ad.Index],Z)
+if X(Z,ae[ad.Index-1]or ae[ad.Index],ae[ad.Index])>B then
 self.Path=nil
-return nil,false,R
+return nil,false,ac
 end
-for X=S.Index+1,#T do
-W+=L(T[X],T[X-1])
+for ai=ad.Index+1,#ae do
+ah+=W(ae[ai],ae[ai-1])
 end
-if not S.Complete then
-if W<w and S.Goal==self.Goal then
-self:Request(V,self.Goal,Q,true)
+if not ad.Complete then
+if ah<x and ad.Goal==self.Goal then
+self:Request(ag,self.Goal,ab,true)
 end
-if W<=U then
+if ah<=af then
 self.Path=nil
 end
-W+=L(P,V)
-elseif S.HopTo and W<=math.max(U,I)then
-self.HopTo,self.Blocked=S.HopTo,true
-for _,Y in self.Passages do
-if Y.To==S.HopTo then
-Y.UsedAt=os.clock()
+ah+=W(aa,ag)
+elseif ad.HopTo and ah<=math.max(af,J)then
+self.HopTo,self.Blocked=ad.HopTo,true
+for _,aj in self.Passages do
+if aj.To==ad.HopTo then
+aj.UsedAt=os.clock()
 end
 end
-return P,false,R
-elseif W<=U then
-return P,self:CheckStuck(O),R
+return aa,false,ac
+elseif ah<=af then
+return aa,self:CheckStuck(Z),ac
 end
-local X=S.Index
-if Q then
-X=self:LookAhead(S,O)
-self.Bend=e.BendAhead(S,O)
+local ai=ad.Index
+if ab then
+ai=self:LookAhead(ad,Z)
+self.Bend=f.BendAhead(ad,Z)
 end
-local Y=S.Jumps[S.Index]and L(T[S.Index],O)<6
-return T[X],self:CheckStuck(O)or Y,W
+local aj=ad.Jumps[ad.Index]and W(ae[ad.Index],Z)<6
+return ae[ai],self:CheckStuck(Z)or aj,ah
 end
-return e
+return f
 end
 a["Core/Rider"]=function()
 local d=game:GetService("RunService")
@@ -1232,6 +1611,12 @@ local D=B.CFrame.LookVector*g
 D=D.Magnitude>0.05 and D.Unit or Vector3.zAxis
 local E=D*math.cos(C)+Vector3.new(0,math.sin(C),0)
 workspace.CurrentCamera.CFrame=CFrame.lookAlong(B.Position+Vector3.new(0,6,0)-E*w,E)
+end
+function e:Yield()
+self:Rest()
+if self.RiddenAt then
+self.CheckAt,self.HeldAt=os.clock(),os.clock()
+end
 end
 function e:Rest()
 self.Pitch,self.CalledAt=nil,nil
@@ -1478,48 +1863,171 @@ return B,"Climb"
 end
 return d
 end
+a["Core/Steering"]=function()
+local d=game:GetService("Players")
+local e={}
+e.__index=e
+local f=Vector3.new(1,0,1)
+local g={"Townsfolk","OasisGivers"}
+local h=0.25
+local i=45
+local j=7
+local k=2.5
+local l=0.6
+local m=9
+local n=1.1
+local o=0.6
+local p=6
+function e.new(q,r)
+return setmetatable({Game=q,Mover=r,ScanAt=0,Bodies={},SideUntil=0,Turns=0},e)
+end
+function e:Scan(r)
+if os.clock()<self.ScanAt then
+return
+end
+self.ScanAt=os.clock()+h
+table.clear(self.Bodies)
+local function s(t)
+local u=t and(t:FindFirstChild("HumanoidRootPart")or t:IsA("Model")and t.PrimaryPart)
+if u and(u.Position-r).Magnitude<i then
+table.insert(self.Bodies,u)
+end
+end
+for _,u in d:GetPlayers()do
+if u~=self.Game.Player then
+s(u.Character)
+end
+end
+for _,u in g do
+local v=workspace:FindFirstChild(u)
+for _,x in v and v:GetChildren()or{}do
+s(x)
+end
+end
+local t=workspace:FindFirstChild("Alive")
+local u=t and t:FindFirstChild("Mobs")
+for _,w in u and u:GetChildren()or{}do
+s(w)
+end
+end
+function e:Open(r,s)
+self.Mover:UpdateGround()
+return workspace:Raycast(r,s*p,self.Mover.Ray)==nil
+end
+function e:Adjust(r,s,t,u)
+if s.Magnitude<0.1 then
+return s
+end
+self:Scan(r)
+local v=4+u*l
+local w,x=v,nil
+for _,z in self.Bodies do
+local A=z.Position-r
+if z.Parent and math.abs(A.Y)<j and((z.Position-t)*f).Magnitude>m then
+A*=f
+local B=A:Dot(s)
+local C=A-s*B
+local D=k+math.min(math.max(z.Size.X,z.Size.Z)/2,8)
+if B>0 and B<w and C.Magnitude<D then
+w=B
+x=C.Magnitude>0.2 and-C.Unit or Vector3.new(-s.Z,0,s.X)
+end
+end
+end
+if not x then
+return s
+end
+if self.Side and os.clock()<self.SideUntil and self.Side:Dot(x)<0 then
+x= -x
+end
+local y=n*(1-w/v*0.6)
+for _,A in{x,-x}do
+local B=(s+A*y).Unit
+if self:Open(r,B)then
+self.Side,self.SideUntil=A,os.clock()+o
+self.Turns+=1
+return B
+end
+end
+return s
+end
+return e
+end
+a["Core/Manual"]=function()
+local d=game:GetService("UserInputService")
+local e={}
+e.__index=e
+local f={"W","A","S","D","Up","Down","Left","Right"}
+local g=3
+function e.new(h)
+return setmetatable({Settings=h,Until=0},e)
+end
+function e:Active()
+if not self.Settings.PauseOnInput then
+return false
+end
+if not d:GetFocusedTextBox()then
+for _,j in f do
+if d:IsKeyDown(Enum.KeyCode[j])then
+self.Until=os.clock()+g
+break
+end
+end
+end
+return os.clock()<self.Until
+end
+return e
+end
 a["Core/Mover"]=function()
 local d=game:GetService("RunService")
 local e=c("Core/Walker")
 local f=c("Core/Navigator")
 local g=c("Core/Rider")
 local h=c("Core/Guide")
-local i={}
-i.__index=i
-local j=3
-local k=3
-local l=6
-local m={40,90,180}
-local n={"Alive","Townsfolk","OasisGivers","Temp","ClientEffects","ClientVFX","CruelSunFX","QuestChests","Winter King","Baseplate","Summons","Companions"}
-local o=0.3
-local p=2
-local q=0.7
-local r=16
-local s=Vector3.new(1,0,1)
-local t=23
-local u=36
-local v=1.2
-local w=16
-local x=8
-local y=60
-local z=6
-function i.new(A,B,C)
-local self=setmetatable({},i)
-self.Game=A
-self.Settings=B
+local i=c("Core/Steering")
+local j=c("Core/Manual")
+local k={}
+k.__index=k
+local l=3
+local m=3
+local n=6
+local o={40,90,180}
+local p={"Alive","Townsfolk","OasisGivers","Temp","ClientEffects","ClientVFX","CruelSunFX","QuestChests","Winter King","Baseplate","Summons","Companions"}
+local q=0.3
+local r=2
+local s=0.7
+local t=16
+local u=Vector3.new(1,0,1)
+local v=23
+local w=36
+local x=1.2
+local y=16
+local z=8
+local A=60
+local B=6
+function k.new(C,D,E)
+local self=setmetatable({},k)
+self.Game=C
+self.Settings=D
 self.Goal=nil
 self.Evade=nil
 self.WalkWhen=nil
 self.NavigateWhen=nil
-self.Walker=e.new(A)
+self.Walker=e.new(C)
 self.Navigator=f.new(self)
-self.Rider=g.new(A,self,C)
+self.Rider=g.new(C,self,E)
 self.Guide=h.new(self,self.Navigator)
+self.Steering=i.new(C,self)
+self.Manual=j.new(E)
+self.Yielding=false
 self.Hops=0
 self.Target=nil
-self.Walker.Focus=function(E)
-local F=self.Target and self:Navigates()and self.Target()
-return F and((F-E.Position)*s).Magnitude<w and F or nil
+self.Walker.Focus=function(G)
+local H=self.Target and self:Navigates()and self.Target()
+return H and((H-G.Position)*u).Magnitude<y and H or nil
+end
+self.Walker.Avoid=function(...)
+return self.Steering:Adjust(...)
 end
 self.Touched={}
 self.Ray=RaycastParams.new()
@@ -1527,8 +2035,8 @@ self.Ray.FilterType=Enum.RaycastFilterType.Include
 self.Ray.IgnoreWater=true
 self.Ray.RespectCanCollide=true
 self.Connections={
-d.Heartbeat:Connect(function(E)
-self:Update(E)
+d.Heartbeat:Connect(function(G)
+self:Update(G)
 end),
 d.Stepped:Connect(function()
 self:UpdateCollision()
@@ -1536,300 +2044,322 @@ end),
 }
 return self
 end
-function i:IsMoving()
+function k:IsMoving()
 return self.Goal~=nil or self.Evade~=nil or self.Breathing~=nil
 end
-function i:Walks()
-local _,_,D=self.Game:Character()
-if not D or self.Breathing then
+function k:Walks()
+local _,_,F=self.Game:Character()
+if not F or self.Breathing then
 return false
 end
-return self.WalkWhen~=nil and self.WalkWhen(D)==true or not self.Hop and self:Navigates()
+return self.WalkWhen~=nil and self.WalkWhen(F)==true or not self.Hop and self:Navigates()
 end
-function i:Navigates()
+function k:Navigates()
 return self.NavigateWhen~=nil and self.NavigateWhen()==true
 end
-function i:Seconds(B)
+function k:Seconds(D)
 if not self:Navigates()then
-return B/self.Settings.Speed
+return D/self.Settings.Speed
 end
-return B/(self.Rider:Available()and B>=self.Rider.Settings.MountFrom and u or t)
+return D/(self.Rider:Available()and D>=self.Rider.Settings.MountFrom and w or v)
 end
-function i:CanStrike(B)
+function k:CanStrike(D)
 if not self:Walks()or self.Walker.Settled then
 return true
 end
-local _,_,E=self.Game:Character()
-local F=(B-E.Position)*Vector3.new(1,0,1)
-return F.Magnitude>0.1 and E.CFrame.LookVector:Dot(F.Unit)>q
+local _,_,G=self.Game:Character()
+local H=(D-G.Position)*Vector3.new(1,0,1)
+return H.Magnitude>0.1 and G.CFrame.LookVector:Dot(H.Unit)>s
 end
-function i:UpdateGround()
-local B=workspace:FindFirstChild("Map")
-B=B and workspace:GetAttribute("Floor")~=100 and B or nil
-local C=B and{"Map","Dungeons","Sanctuaries"}or n
-local D=B and{workspace.Terrain}or{}
-for _,F in C do
-table.insert(D,workspace:FindFirstChild(F))
+function k:UpdateGround()
+local D=workspace:FindFirstChild("Map")
+D=D and workspace:GetAttribute("Floor")~=100 and D or nil
+local E=D and{"Map","Dungeons","Sanctuaries"}or p
+local F=D and{workspace.Terrain}or{}
+for _,H in E do
+table.insert(F,workspace:FindFirstChild(H))
 end
-self.Ray.FilterType=B and Enum.RaycastFilterType.Include or Enum.RaycastFilterType.Exclude
-self.Ray.FilterDescendantsInstances=D
+self.Ray.FilterType=D and Enum.RaycastFilterType.Include or Enum.RaycastFilterType.Exclude
+self.Ray.FilterDescendantsInstances=F
 end
-function i:GroundY(B,C)
-C=C or 12
+function k:GroundY(D,E)
+E=E or 12
 self:UpdateGround()
-local D=workspace:Raycast(B+Vector3.new(0,C,0),Vector3.new(0,-48-C,0),self.Ray)
-if D and not self:IsCarried(D.Instance)then
-return D.Position.Y+j,D.Instance
+local F=workspace:Raycast(D+Vector3.new(0,E,0),Vector3.new(0,-48-E,0),self.Ray)
+if F and not self:IsCarried(F.Instance)then
+return F.Position.Y+l,F.Instance
 end
 return nil
 end
-function i:IsCarried(B)
-local _,_,E=self.Game:Character()
-local F=E and E.AssemblyRootPart
-return F~=nil and B.AssemblyRootPart==F
+function k:IsCarried(D)
+local _,_,G=self.Game:Character()
+local H=G and G.AssemblyRootPart
+return H~=nil and D.AssemblyRootPart==H
 end
-function i:UpdateSeat(B)
-local C=B and B:FindFirstChildOfClass("Humanoid")
-if C and B:GetAttribute("Mounted")~=true then
-if self.NoSeat~=C then
-self.NoSeat=C
-C:SetStateEnabled(Enum.HumanoidStateType.Seated,false)
+function k:UpdateSeat(D)
+local E=D and D:FindFirstChildOfClass("Humanoid")
+if E and D:GetAttribute("Mounted")~=true then
+if self.NoSeat~=E then
+self.NoSeat=E
+E:SetStateEnabled(Enum.HumanoidStateType.Seated,false)
 end
-if C.Sit then
-C.Sit=false
+if E.Sit then
+E.Sit=false
 end
 elseif self.NoSeat then
 self.NoSeat:SetStateEnabled(Enum.HumanoidStateType.Seated,true)
 self.NoSeat=nil
 end
 end
-function i:SurfaceY(B)
-for _,D in m do
-local E,F=self:GroundY(B,D)
-if E and E>B.Y then
-return E,F
+function k:SurfaceY(D)
+for _,F in o do
+local G,H=self:GroundY(D,F)
+if G and G>D.Y then
+return G,H
 end
 end
 return nil
 end
-function i:Crosses(B,C)
+function k:Crosses(D,E)
 self:UpdateGround()
-local D=workspace:Raycast(B,C-B,self.Ray)
-return D~=nil and D.Instance==workspace.Terrain
+local F=workspace:Raycast(D,E-D,self.Ray)
+return F~=nil and F.Instance==workspace.Terrain
 end
-function i:TravelY(B,C,D,E)
-local F=math.min(B.Y,C)
-local G,H=self:GroundY(B)
-if not G or E and G<=B.Y and self:Crosses(E,B)then
-local I,J=self:SurfaceY(B)
-if I then
-G,H=I,J
-end
-end
-if G and G>B.Y+D+k and H~=workspace.Terrain then
-local I=self:GroundY(B,1)
-if I and I>=F-l then
-G=I
+function k:TravelY(D,E,F,G)
+local H=math.min(D.Y,E)
+local I,J=self:GroundY(D)
+if not I or G and I<=D.Y and self:Crosses(G,D)then
+local K,L=self:SurfaceY(D)
+if K then
+I,J=K,L
 end
 end
-if not G then
-return B.Y
+if I and I>D.Y+F+m and J~=workspace.Terrain then
+local K=self:GroundY(D,1)
+if K and K>=H-n then
+I=K
 end
-return math.max(G,F,B.Y-D)
 end
-function i:Update(B)
+if not I then
+return D.Y
+end
+return math.max(I,H,D.Y-F)
+end
+function k:WatchDeath()
+local D=self.Game.Player.Character
+local E=D and D:FindFirstChildOfClass("Humanoid")
+local F=D and D:FindFirstChild("HumanoidRootPart")
+if E and F and E.Health>0 then
+self.LivedAt=self:IsMoving()and self:Navigates()and F.Position or nil
+elseif E and self.LivedAt then
+self.Navigator.Regions:Mark(self.LivedAt,"Death")
+self.LivedAt=nil
+end
+end
+function k:Update(D)
+self:WatchDeath()
+self.Yielding=false
 if self.Evade and os.clock()>self.Evade.Until then
 self.Evade=nil
 end
-local C=self:IsMoving()and self:Walks()
-if not C then
+local E=self:IsMoving()and self:Walks()
+if not E then
 self.Walker:Stop()
 self.Navigator.CheckAt=nil
 self.Rider:Rest()
 end
-if not self:IsMoving()or C then
+if not self:IsMoving()or E then
 self.Guide:Reset()
 end
 if not self:IsMoving()then
 self.Hop=nil
 return
 end
-if not C and self.Rider.RiddenAt and self.Rider:Riding()and self.Rider:Dismount()then
+if E and self:Navigates()and self.Manual:Active()then
+self.Yielding=true
+self.Navigator.CheckAt=nil
+self.Walker:Release()
+self.Rider:Yield()
 return
 end
-local _,_,F=self.Game:Character()
+if not E and self.Rider.RiddenAt and self.Rider:Riding()and self.Rider:Dismount()then
+return
+end
+local _,_,H=self.Game:Character()
+if not H then
+return
+end
+local I
+if self.Breathing then
+I=H.CFrame.Rotation+self.Breathing.Position
+elseif self.Evade then
+I=H.CFrame.Rotation+self.Evade.Position
+else
+I=self.Goal()
+if I and self.Hop and self.Hop.To then
+I=H.CFrame.Rotation+self.Hop.To
+end
+end
+if I and E and not self.Evade and self:Navigates()then
+self:Navigate(I)
+elseif I and E then
+self.Walker:Step(I)
+elseif I then
+local J=self.Breathing or self.Evade or self.Hop
+self:StepTowards(H,I,D,not J and self.Guide or nil)
+self:CheckHop(H,I)
+end
+end
+function k:Navigate(D)
+local E,F,G=self.Game:Character()
+local H,I=self.Navigator,self.Rider
+local J=D.Position-G.Position
+local K=(J*u).Magnitude
+local L=I:Riding()
+if not L and math.abs(J.Y)<=z and(K<=x or self.Walker.Settled and K<=x*2)then
+H.CheckAt=nil
+self.Walker:Step(D)
+return
+end
+local M,N,O=D.Position,false,K
+if not I:Flying()then
+M,N,O=H:Steer(G.Position,D.Position,L)
+end
+local P=I:Update(E,F,G,M or G.Position,O,H.Bend)
+if P then
+self.Walker:Ride(P)
+elseif H.Blocked then
+local Q=H.HopTo and H.HopTo+Vector3.new(0,l,0)
+local R=Q and self:DistanceTo(Q)/self.Settings.Speed*1.5+2 or B
+H:Reset()
+self.Hops+=1
+self.Hop={From=G.Position,To=Q,Until=os.clock()+R}
+elseif M and not I.CalledAt then
+self.Walker:Step(D,{Point=M,Jump=N,Remaining=O})
+else
+H.CheckAt=nil
+self.Walker:Wait(F)
+end
+end
+function k:CheckHop(D,E)
+local F=self.Hop
 if not F then
 return
 end
-local G
-if self.Breathing then
-G=F.CFrame.Rotation+self.Breathing.Position
-elseif self.Evade then
-G=F.CFrame.Rotation+self.Evade.Position
-else
-G=self.Goal()
-if G and self.Hop and self.Hop.To then
-G=F.CFrame.Rotation+self.Hop.To
-end
-end
-if G and C and not self.Evade and self:Navigates()then
-self:Navigate(G)
-elseif G and C then
-self.Walker:Step(G)
-elseif G then
-local H=self.Breathing or self.Evade or self.Hop
-self:StepTowards(F,G,B,not H and self.Guide or nil)
-self:CheckHop(F,G)
-end
-end
-function i:Navigate(B)
-local C,D,E=self.Game:Character()
-local F,G=self.Navigator,self.Rider
-local H=B.Position-E.Position
-local I=(H*s).Magnitude
-local J=G:Riding()
-if not J and math.abs(H.Y)<=x and(I<=v or self.Walker.Settled and I<=v*2)then
-F.CheckAt=nil
-self.Walker:Step(B)
-return
-end
-local K,L,M=B.Position,false,I
-if not G:Flying()then
-K,L,M=F:Steer(E.Position,B.Position,J)
-end
-local N=G:Update(C,D,E,K or E.Position,M,F.Bend)
-if N then
-self.Walker:Ride(N)
-elseif F.Blocked then
-local O=F.HopTo and F.HopTo+Vector3.new(0,j,0)
-local P=O and self:DistanceTo(O)/self.Settings.Speed*1.5+2 or z
-F:Reset()
-self.Hops+=1
-self.Hop={From=E.Position,To=O,Until=os.clock()+P}
-elseif K and not G.CalledAt then
-self.Walker:Step(B,{Point=K,Jump=L,Remaining=M})
-else
-F.CheckAt=nil
-self.Walker:Wait(D)
-end
-end
-function i:CheckHop(B,C)
-local D=self.Hop
-if not D then
-return
-end
-local E=self:GroundY(B.Position,1)
-local F=E~=nil and math.abs(E-B.Position.Y)<l
-if os.clock()>D.Until or F and not D.To and((B.Position-D.From)*s).Magnitude>=y
-or(B.Position-C.Position).Magnitude<=o then
+local G=self:GroundY(D.Position,1)
+local H=G~=nil and math.abs(G-D.Position.Y)<n
+if os.clock()>F.Until or H and not F.To and((D.Position-F.From)*u).Magnitude>=A
+or(D.Position-E.Position).Magnitude<=q then
 self.Hop=nil
 end
 end
-function i:StepTowards(B,C,D,E)
-local F=self.Settings.Speed*math.min(D,0.1)
-local G,H=C.Position,"Straight"
-if E then
-G,H=E:Aim(B.Position,C.Position,F)
+function k:StepTowards(D,E,F,G)
+local H=self.Settings.Speed*math.min(F,0.1)
+local I,J=E.Position,"Straight"
+if G then
+I,J=G:Aim(D.Position,E.Position,H)
 end
-local I=G-B.Position
-local J=I*s
-if H=="Climb"then
-B.CFrame=B.CFrame.Rotation+(B.Position+Vector3.new(0,F,0))
-elseif H=="Straight"and I.Magnitude<=F then
-B.CFrame=C
-elseif H~="Wait"then
-local K=B.Position+(I.Magnitude<=F and I or I.Unit*F)
-if H~="Straight"or J.Magnitude>12 or J.Magnitude>0.5 and self:Crosses(B.Position,G)then
-local L=self:TravelY(K,G.Y,F,B.Position)
-if H=="Hold"then
-L=math.max(L,B.Position.Y)
+local K=I-D.Position
+local L=K*u
+if J=="Climb"then
+D.CFrame=D.CFrame.Rotation+(D.Position+Vector3.new(0,H,0))
+elseif J=="Straight"and K.Magnitude<=H then
+D.CFrame=E
+elseif J~="Wait"then
+local M=D.Position+(K.Magnitude<=H and K or K.Unit*H)
+if J~="Straight"or L.Magnitude>12 or L.Magnitude>0.5 and self:Crosses(D.Position,I)then
+local N=self:TravelY(M,I.Y,H,D.Position)
+if J=="Hold"then
+N=math.max(N,D.Position.Y)
 end
-if L>B.Position.Y+F+k then
-K=Vector3.new(B.Position.X,B.Position.Y+F,B.Position.Z)
+if N>D.Position.Y+H+m then
+M=Vector3.new(D.Position.X,D.Position.Y+H,D.Position.Z)
 else
-K=Vector3.new(K.X,L,K.Z)
+M=Vector3.new(M.X,N,M.Z)
 end
 end
-if(H~="Straight"or J.Magnitude>12)and J.Magnitude>0.01 then
-B.CFrame=CFrame.lookAlong(K,J)
+if(J~="Straight"or L.Magnitude>12)and L.Magnitude>0.01 then
+D.CFrame=CFrame.lookAlong(M,L)
 else
-B.CFrame=C.Rotation+K
+D.CFrame=E.Rotation+M
 end
 end
-B.AssemblyLinearVelocity=Vector3.zero
+D.AssemblyLinearVelocity=Vector3.zero
 end
-function i:UpdateCollision()
-local B=self:IsMoving()and self.Game:Character()or nil
-self:UpdateSeat(B)
-if B and not self:Walks()then
-for _,D in B:GetChildren()do
-if D:IsA("BasePart")and D.CanCollide then
-D.CanCollide=false
-self.Touched[D]=true
+function k:UpdateCollision()
+local D=self:IsMoving()and self.Game:Character()or nil
+self:UpdateSeat(D)
+if D and not self:Walks()then
+for _,F in D:GetChildren()do
+if F:IsA("BasePart")and F.CanCollide then
+F.CanCollide=false
+self.Touched[F]=true
 end
 end
 elseif next(self.Touched)then
-for C in self.Touched do
-C.CanCollide=true
+for E in self.Touched do
+E.CanCollide=true
 end
 table.clear(self.Touched)
 end
 end
-function i:Follow(B)
-self.Goal=B
+function k:Follow(D)
+self.Goal=D
 end
-function i:Stop()
+function k:Stop()
 self.Goal,self.Target=nil,nil
 end
-function i:EvadeTo(B,C)
-self.Evade={Position=B,Until=os.clock()+C}
+function k:EvadeTo(D,E)
+self.Evade={Position=D,Until=os.clock()+E}
 end
-function i:DistanceTo(B)
-local _,_,E=self.Game:Character()
-return E and(E.Position-B).Magnitude or math.huge
+function k:DistanceTo(D)
+local _,_,G=self.Game:Character()
+return G and(G.Position-D).Magnitude or math.huge
 end
-function i:Arrived(B)
-local _,_,E=self.Game:Character()
-if E and self:Walks()then
-if self:Navigates()and(self.Rider:Riding()or math.abs(E.Position.Y-B.Y)>x)then
+function k:Arrived(D)
+local _,_,G=self.Game:Character()
+if G and self:Walks()then
+if self:Navigates()and(self.Rider:Riding()or math.abs(G.Position.Y-D.Y)>z)then
 return false
 end
-local F=self:Navigates()and not self.Walker.Settled
-return((E.Position-B)*s).Magnitude<=(F and v or p)
+local H=self:Navigates()and not self.Walker.Settled
+return((G.Position-D)*u).Magnitude<=(H and x or r)
 end
-return self:DistanceTo(B)<=o
+return self:DistanceTo(D)<=q
 end
-function i:MoveTo(B,C,D)
-local E=self:GroundY(B,D)or self:SurfaceY(B)
-local F=E and Vector3.new(B.X,E,B.Z)or B
-local G=self:Walks()
-local H=os.clock()+self:DistanceTo(F)/(G and r or self.Settings.Speed)*2+5
-if G and self:Navigates()then
-H+=20
+function k:MoveTo(D,E,F)
+local G=self:GroundY(D,F)or self:SurfaceY(D)
+local H=G and Vector3.new(D.X,G,D.Z)or D
+local I=self:Walks()
+local J=os.clock()+self:DistanceTo(H)/(I and t or self.Settings.Speed)*2+5
+if I and self:Navigates()then
+J+=20
 end
 self.Guide:TakeDelay()
 self:Follow(function()
-local _,_,K=self.Game:Character()
-return K and K.CFrame.Rotation+F
+local _,_,M=self.Game:Character()
+return M and M.CFrame.Rotation+H
 end)
-local I=false
-while C()and self.Game:Character()and os.clock()<H do
-if self:Arrived(F)then
-I=true
+local K=false
+while E()and self.Game:Character()and os.clock()<J do
+if self:Arrived(H)then
+K=true
 break
 end
-local J=task.wait()
-if self.Breathing then
-H+=J
+local L=task.wait()
+if self.Breathing or self.Yielding then
+J+=L
 end
-H+=self.Guide:TakeDelay()
+J+=self.Guide:TakeDelay()
 end
 self:Stop()
-return I
+return K
 end
-function i:TravelStatus()
+function k:TravelStatus()
 if not self:Navigates()then
 return"Travel: idle"
+elseif self.Yielding then
+return"Travel: paused while you move"
 elseif self.Hop then
 return"Travel: no walkable path here, tweening past it"
 elseif self.Rider:Riding()then
@@ -1843,16 +2373,16 @@ return"Travel: sprinting (no usable mount found)"
 end
 return"Travel: sprinting"
 end
-function i:Destroy()
-for _,C in self.Connections do
-C:Disconnect()
+function k:Destroy()
+for _,E in self.Connections do
+E:Disconnect()
 end
 self.Goal,self.Evade=nil,nil
 self.Walker:Destroy()
 self.Rider:Destroy()
 self:UpdateCollision()
 end
-return i
+return k
 end
 a["Core/World"]=function()
 local d=game:GetService("CollectionService")
@@ -1989,12 +2519,23 @@ end)
 return l
 end
 function f:AreaDistance(j,k)
-local l=nil
-for _,n in self:Areas(j)do
-local o=(n-k).Magnitude
-l=math.min(l or o,o)
+local l,m=nil,nil
+for _,o in self:Areas(j)do
+local p=(o-k).Magnitude
+if not l or p<l then
+l,m=p,o
 end
-return l
+end
+return l,m
+end
+function f:Dangers(j)
+local k={}
+for _,m in workspace.Alive.Mobs:GetChildren()do
+if f.IsAlive(m)and((self.Game:MobData(m:GetAttribute("MobType"))or{}).level or 0)>=j then
+table.insert(k,m.HumanoidRootPart.Position)
+end
+end
+return k
 end
 function f:CanReach(j)
 return#self:Areas(j)>0 or self:NearestMob({[j]=true})~=nil
@@ -2638,84 +3179,91 @@ return f
 end
 a["Features/Feature"]=function()
 local d=c("Core/World")
-local e={}
-e.__index=e
-function e.extend(f,g)
-local h=setmetatable({},{__index=e})
-h.__index=h
-h.Name=f
-h.Priority=g
-return h
+local e=0.5
+local f=0.3
+local g={}
+g.__index=g
+function g.extend(h,i)
+local j=setmetatable({},{__index=g})
+j.__index=j
+j.Name=h
+j.Priority=i
+return j
 end
-function e.init(f,g,h)
+function g.init(h,i,j)
 return setmetatable({
-App=g,
-Settings=h,
+App=i,
+Settings=j,
 Enabled=false,
 Run=0,
 Status="OFF",
 OnChanged=function()end,
-},f)
+},h)
 end
-function e:SetStatus(g,...)
-self.Status=select("#",...)>0 and g:format(...)or g
+function g:SetStatus(i,...)
+self.Status=select("#",...)>0 and i:format(...)or i
 end
-function e:Start()
+function g:Start()
 if self.Enabled then
 return
 end
 self.Enabled=true
 self.Run+=1
-local g=self.Run
-local function h()
-return self.Enabled and self.Run==g
+local i=self.Run
+local function j()
+return self.Enabled and self.Run==i
 end
-local function i()
-return h()and not self:Interrupted()
+local function k()
+return j()and not self:Interrupted()
 end
 self:SetStatus("Starting...")
 self:OnStart()
 self.OnChanged(true)
 task.spawn(function()
-while h()do
+while j()do
 if self:Interrupted()then
 self:SetStatus("Paused: %s",self.App.Body.Urgent.Name)
 task.wait(0.1)
 continue
 end
-local j,k=pcall(self.Step,self,i)
+local l,m=pcall(self.Step,self,k)
+local n=self.App.Body.Holder==self
 self:ReleaseBody()
-if not j then
-warn(("[Ascendia] %s: %s"):format(self.Name,tostring(k)))
-self:SetStatus("Error: %s",tostring(k))
-k=3
+if not l then
+warn(("[Ascendia] %s: %s"):format(self.Name,tostring(m)))
+self:SetStatus("Error: %s",tostring(m))
+m=3
 end
-local l=os.clock()+(tonumber(k)or 0.1)
+local o=tonumber(m)or 0.1
+if n and o<=e and j()then
+self.App.Body:Reserve(self,o+f)
+end
+local p=os.clock()+o
 repeat
 task.wait(0.05)
-until os.clock()>=l or not h()
+until os.clock()>=p or not j()
 end
 end)
 end
-function e:Interrupted()
-local g=self.App.Body.Urgent
-return g~=nil and g~=self
+function g:Interrupted()
+local i=self.App.Body.Urgent
+return i~=nil and i~=self
 end
-function e:Stop(g)
-if g and self:Interrupted()then
+function g:Stop(i)
+if i and self:Interrupted()then
 return
 end
 if self.Enabled then
 self.Enabled=false
-self:SetStatus(g or"OFF")
+self:SetStatus(i or"OFF")
 self.OnChanged(false)
 end
 end
-function e:OnStart()end
-function e:Step(g)
+function g:OnStart()end
+function g:Step(i)
 error("Step is not implemented")
 end
-function e:TakeBody(g)
+function g:TakeBody(i)
 if not self.RunsTutorial and self.App.Tutorial:Blocks()then
 self:SetStatus(self.App.MainQuest.Enabled and"Waiting for the tutorial to finish"or"Turn on Auto Main Quest to finish the tutorial first")
 task.wait(1)
@@ -2724,107 +3272,107 @@ end
 if self.App.Body.Holder~=self then
 self:SetStatus("Waiting for another feature...")
 end
-if not self.App.Body:Acquire(self,g)then
+if not self.App.Body:Acquire(self,i)then
 return false
 end
 if self.App.Loot:HasChest()and self.App.Game:Character()then
 self:SetStatus("Opening reward chest...")
-self.App.Loot:OpenChests(g)
+self.App.Loot:OpenChests(i)
 end
-return g()
+return i()
 end
-function e:UntilChest(g)
+function g:UntilChest(i)
 return function()
-return g()and not self.App.Loot:HasChest()
+return i()and not self.App.Loot:HasChest()
 end
 end
-function e:ReleaseBody()
+function g:ReleaseBody()
 if self.App.Body.Holder==self then
 self.App.Mover:Stop()
 end
 self.App.Body:Release(self)
 end
-function e:MustYield()
+function g:MustYield()
 return self.App.Body:ShouldYield(self)
 end
-function e:ReadyToFight(g)
-local h=self.App
-if not h.Game:Character()then
+function g:ReadyToFight(i)
+local j=self.App
+if not j.Game:Character()then
 self:SetStatus("Waiting for respawn...")
 task.wait(1)
 return false
 end
-if h.Game.Player.Character:GetAttribute("Mounted")then
-local i=h.Mover
-if not i:Navigates()then
-if i.Rider.RiddenAt then
-i.Rider:Dismount()
+if j.Game.Player.Character:GetAttribute("Mounted")then
+local k=j.Mover
+if not k:Navigates()then
+if k.Rider.RiddenAt then
+k.Rider:Dismount()
 end
 self:SetStatus("Dismount first")
 task.wait(1)
 return false
 end
 end
-if h.Fighter:NeedsRest()then
-self:SetStatus("Low HP, recovering to %d%%...",math.round(h.Fighter:ResumeRatio()*100))
-h.Fighter:Recover(function()
-return g()and not self:MustYield()
+if j.Fighter:NeedsRest()then
+self:SetStatus("Low HP, recovering to %d%%...",math.round(j.Fighter:ResumeRatio()*100))
+j.Fighter:Recover(function()
+return i()and not self:MustYield()
 end)
 return false
 end
 return true
 end
-function e:Hunt(g,h,i)
-if not self:ReadyToFight(i)then
+function g:Hunt(i,j,k)
+if not self:ReadyToFight(k)then
 return
 end
-local j=self.App.World:NearestMob(g)
-if not j then
-self:Patrol(g,h,i)
+local l=self.App.World:NearestMob(i)
+if not l then
+self:Patrol(i,j,k)
 return
 end
-return self:Fight(j,h,i)
+return self:Fight(l,j,k)
 end
-function e:Fight(g,h,i,j)
-local k=self.App
-if not self:ReadyToFight(i)or not d.IsAlive(g)then
+function g:Fight(i,j,k,l)
+local m=self.App
+if not self:ReadyToFight(k)or not d.IsAlive(i)then
 return
 end
-self:SetStatus("%s: fighting %s",h,g:GetAttribute("MobType"))
-local l=k.Fighter:Kill(g,i,j)
-if l=="Killed"then
-k.Loot:CollectDrops(i)
-elseif l=="Stuck"then
-k.World:Ignore(g,60)
+self:SetStatus("%s: fighting %s",j,i:GetAttribute("MobType"))
+local n=m.Fighter:Kill(i,k,l)
+if n=="Killed"then
+m.Loot:CollectDrops(k)
+elseif n=="Stuck"then
+m.World:Ignore(i,60)
 end
-return l
+return n
 end
-function e:Patrol(g,h,i)
-local j={}
-for k in g do
-if not self.App.World:BossReady(k)and next(g,next(g))then
+function g:Patrol(i,j,k)
+local l={}
+for m in i do
+if not self.App.World:BossReady(m)and next(i,next(i))then
 continue
 end
-for _,m in self.App.World:Areas(k)do
-table.insert(j,{Mob=k,Position=m,Distance=self.App.World:Distance(m)})
+for _,o in self.App.World:Areas(m)do
+table.insert(l,{Mob=m,Position=o,Distance=self.App.World:Distance(o)})
 end
 end
-table.sort(j,function(k,l)
-return k.Distance<l.Distance
+table.sort(l,function(m,n)
+return m.Distance<n.Distance
 end)
-for _,l in j do
-if not i()or self:MustYield()or self.App.World:NearestMob(g)then
+for _,n in l do
+if not k()or self:MustYield()or self.App.World:NearestMob(i)then
 return
 end
-self:SetStatus("%s: searching for %s",h,l.Mob)
-self.App.Travel:GoTo(l.Position,0,function()
-return i()and not self.App.World:NearestMob(g)
+self:SetStatus("%s: searching for %s",j,n.Mob)
+self.App.Travel:GoTo(n.Position,0,function()
+return k()and not self.App.World:NearestMob(i)
 end)
 task.wait(0.5)
 end
 task.wait(1)
 end
-return e
+return g
 end
 a["Features/ServerHop"]=function()
 local d=game:GetService("HttpService")
@@ -4253,7 +4801,7 @@ break
 end
 local z=o.HumanoidRootPart
 local A=self:DistanceToBody(z)<=r+math.max(z.Size.X,z.Size.Z)/2+1
-if u.Health<v or self.Mover.Breathing or not A and self.Mover:DistanceTo(z.Position)>40 then
+if u.Health<v or self.Mover.Breathing or self.Mover.Yielding or not A and self.Mover:DistanceTo(z.Position)>40 then
 v,w=math.min(v,u.Health),os.clock()
 elseif os.clock()-w>g then
 y="Stuck"
@@ -5046,260 +5594,396 @@ return m,n
 end
 return e
 end
+a["Quest/Planner"]=function()
+local d={}
+local e=6
+function d.First(f)
+if#f<=1 then
+return f[1]
+elseif#f>e then
+local g=f[1]
+for _,i in f do
+g=i.Distance<g.Distance and i or g
+end
+return g
+end
+local g,h=nil,math.huge
+local i={}
+local function j(k,l,m,n)
+if n>=h then
+return
+elseif m==#f then
+g,h=k,n
+return
+end
+for o,p in f do
+if not i[o]then
+i[o]=true
+j(k or p,p,m+1,n+(l and(p.Position-l.Position).Magnitude or p.Distance))
+i[o]=nil
+end
+end
+end
+j(nil,nil,0,0)
+return g
+end
+function d.Bundle(f,g,h)
+local i,j=table.clone(f),{}
+while#j<g and#i>0 do
+local k,l=1,-math.huge
+for m,n in i do
+if n.Rank~=i[1].Rank then
+break
+end
+local o=n.Value
+for _,q in j do
+if n.Area and q.Area then
+o=math.max(o,n.Gain/(n.Work+h((n.Area-q.Area).Magnitude)))
+end
+end
+if o>l then
+k,l=m,o
+end
+end
+table.insert(j,table.remove(i,k))
+end
+return j
+end
+return d
+end
 a["Features/AutoQuest"]=function()
 local d=c("Features/Feature")
 local e=c("Quest/Visitor")
 local f=c("Quest/Oasis")
-local g=d.extend("Auto Quest",1)
-g.Tiers={"F","C","B","A","S"}
-g.Goals={"Balanced","XP","Marks"}
-g.Movements={"Tween","Sprint"}
-local h=24
-local i=8
-local j=4
-function g.new(k,l)
-local self=d.init(g,k,l)
+local g=c("Quest/Planner")
+local h=d.extend("Auto Quest",1)
+h.Tiers={"F","C","B","A","S"}
+h.Goals={"Balanced","XP","Marks"}
+h.Movements={"Tween","Sprint"}
+local i=24
+local j=8
+local k,l=1,5
+local m=45
+local n=4
+function h.new(o,p)
+local self=d.init(h,o,p)
 self.Refused={}
 self.Uncancellable={}
-self.Visitor=e.new(k)
-self.Oasis=f.new(k)
+self.Visitor=e.new(o)
+self.Oasis=f.new(o)
 return self
 end
-function g.TierLabel(k,l)
-return("%s (%s)"):format(l,k.Game.Quests.Tiers[l].Rarity)
+function h.TierLabel(o,p)
+return("%s (%s)"):format(p,o.Game.Quests.Tiers[p].Rarity)
 end
-function g:LevelLimit()
+function h:LevelLimit()
 return self.App.Data:Level()+self.Settings.LevelTolerance
 end
-function g:Check(l)
-local m=l and l.Objective or{}
-if m.Kind=="Visit"and m.Spot then
+function h:Check(p)
+local q=p and p.Objective or{}
+if q.Kind=="Visit"and q.Spot then
 return true
-elseif m.Kind~="Defeat"or not m.Mob then
+elseif q.Kind~="Defeat"or not q.Mob then
 return false,"must be done manually"
-elseif not self.App.World:CanReach(m.Mob)then
+elseif not self.App.World:CanReach(q.Mob)then
 return false,"location out of reach or behind a closed gate"
 end
 return true
 end
-function g:Value(l,m,n)
-local o=self.App
-local p=o.Game:Call(o.Game.Quests.RewardFor,l,nil,o.Data:Level())
-local q=(p.Marks[1]+p.Marks[2])/2
-local r=p.Experience+q
+function h:Value(p,q,r)
+local s=self.App
+local t=s.Game:Call(s.Game.Quests.RewardFor,p,nil,s.Data:Level())
+local u=(t.Marks[1]+t.Marks[2])/2
+local v=t.Experience+u
 if self.Settings.Goal=="XP"then
-r=p.Experience
+v=t.Experience
 elseif self.Settings.Goal=="Marks"then
-r=q
+v=u
 end
-local s=o.Game:MobData(m.Objective.Mob)
-local t=(s and s.health or 50)/o.Data:Dps()+j
-local u=o.Travel:Seconds(n)
-+o.Mover:Seconds(o.World:AreaDistance(m.Objective.Mob,n)or 0)
-return r/((m.Objective.Count or 1)*t+u)
+local w=s.Game:MobData(q.Objective.Mob)
+local x=(w and w.health or 50)/s.Data:Dps()+n
+local y,z=s.World:AreaDistance(q.Objective.Mob,r)
+local A=s.Travel:Seconds(r)+s.Mover:Seconds(y or 0)
+local B=(q.Objective.Count or 1)*x
+return v/(B+A),v,B,z
 end
-function g:IsTaken(l,m)
-local n=self.App.Data:Value(nil,"Quests","Taken",l)
-return n==m or self.Refused[l..m]==true
+function h:IsTaken(p,q)
+local r=self.App.Data:Value(nil,"Quests","Taken",p)
+return r==q or self.Refused[p..q]==true
 end
-function g:Candidates()
-local l=self.App
-local m,n=l.Game.Quests,l.Game:Now()
-local o={}
-local function p(q,r,s,t,u)
-local v=m.Definitions[q]
-if not table.find(self.Settings.Tiers,v.Tier)
-or v.Objective.Kind~="Defeat"
-or(v.LevelRequirement or 1)>self:LevelLimit()
-or self:IsTaken(q,t)
-or not self:Check(v)then
+function h:Candidates()
+local p=self.App
+local q,r=p.Game.Quests,p.Game:Now()
+local s={}
+local function t(u,v,w,x,y)
+local z=q.Definitions[u]
+if not table.find(self.Settings.Tiers,z.Tier)
+or z.Objective.Kind~="Defeat"
+or(z.LevelRequirement or 1)>self:LevelLimit()
+or self:IsTaken(u,x)
+or not self:Check(z)then
 return
 end
-local w=self:Value(q,v,s)
-if not o[q]or w>o[q].Value then
-o[q]={
-Id=q,
-Name=v.Name,
-Rank=table.find(g.Tiers,v.Tier),
-Value=w,
-Board=r,
-Position=s,
-Window=t,
-Giver=u,
+local A,B,C,D=self:Value(u,z,w)
+if not s[u]or A>s[u].Value then
+s[u]={
+Id=u,
+Name=z.Name,
+Rank=table.find(h.Tiers,z.Tier),
+Value=A,
+Gain=B,
+Work=C,
+Area=D,
+Board=v,
+Position=w,
+Window=x,
+Giver=y,
 }
 end
 end
-for q,r in l.Places:Boards()do
-local s,t=m.Window(n),m.MinibossHour(n)
-for _,v in m.Offers(s,q)do
-p(v,q,r,s)
+for u,v in p.Places:Boards()do
+local w,x=q.Window(r),q.MinibossHour(r)
+for _,z in q.Offers(w,u)do
+t(z,u,v,w)
 end
 if self.Settings.Minibosses then
-for _,v in m.MinibossOffers(t,q)do
-p(v,q,r,t)
+for _,z in q.MinibossOffers(x,u)do
+t(z,u,v,x)
 end
 end
 end
-for _,r in self.Oasis:Offers()do
-if self.Settings.Minibosses or not m.Definitions[r.Quest].Miniboss then
-p(r.Quest,nil,r.Position,"Oasis"..m.Window(n),r.Giver)
+for _,v in self.Oasis:Offers()do
+if self.Settings.Minibosses or not q.Definitions[v.Quest].Miniboss then
+t(v.Quest,nil,v.Position,"Oasis"..q.Window(r),v.Giver)
 end
 end
-local q={}
-for _,s in o do
-table.insert(q,s)
+local u={}
+for _,w in s do
+table.insert(u,w)
 end
-table.sort(q,function(r,s)
-if r.Rank~=s.Rank then
-return r.Rank>s.Rank
+table.sort(u,function(v,w)
+if v.Rank~=w.Rank then
+return v.Rank>w.Rank
 end
-return r.Value>s.Value
+return v.Value>w.Value
 end)
-return q
+return u
 end
-function g:Step(l)
+function h:Step(p)
+self.Phase=nil
 if#self.Settings.Tiers==0 then
 self:SetStatus("Select at least one rarity")
 return 1
 end
-if not self:TakeBody(l)then
+if not self:TakeBody(p)then
 return
 end
 if not self.App.Game:Character()then
 self:SetStatus("Waiting for respawn...")
 return 1
 end
-l=self:UntilChest(l)
-local m=self:Plan()
-if m.Visit or next(m.Mobs)then
-return self:Work(l)
+p=self:UntilChest(p)
+local q=self:Plan()
+if q.Visit or next(q.Mobs)then
+return self:Work(p)
 elseif self.Visitor:DaveWaiting()then
 self:SetStatus("Talking to Lazy Dave")
-self.Visitor:TalkToDave(l)
+self.Visitor:TalkToDave(p)
 return 0.5
-elseif self:CancelNext(m.Blocked)then
+elseif self:CancelNext(q.Blocked)then
 return 0.5
 end
-return self:TakeBatch(l,m)
+return self:TakeBatch(p,q)
 end
-function g:Plan()
-local l=self.App
-local m={Visit=nil,Mobs={},Labels={},Blocked={},Slots=0}
-local n=math.huge
-for o,p in l.Data:ActiveQuests()do
-local q=l.Game.Quests.Definitions[o]
-local r,s=self:Check(q)
-if not(q and q.Outside)then
-m.Slots+=1
+function h:Plan()
+local p=self.App
+local q={Visit=nil,Visits={},Mobs={},Labels={},Blocked={},Slots=0}
+local r=math.huge
+for s,t in p.Data:ActiveQuests()do
+local u=p.Game.Quests.Definitions[s]
+local v,w=self:Check(u)
+if not(u and u.Outside)then
+q.Slots+=1
 end
-if r and q.Objective.Kind=="Visit"then
-local t=l.Mover:DistanceTo(e.Spot(q))
-if self.Visitor:Ready(o)and t<n then
-m.Visit,n={Id=o,Definition=q},t
+if v and u.Objective.Kind=="Visit"then
+local x=p.Mover:DistanceTo(e.Spot(u))
+if self.Visitor:Ready(s)then
+local y={Id=s,Definition=u,Position=e.Spot(u),Distance=x}
+table.insert(q.Visits,y)
+if x<r then
+q.Visit,r=y,x
 end
-elseif r then
-m.Mobs[q.Objective.Mob]=true
-table.insert(m.Labels,("%s %s/%d"):format(q.Name,tostring(p),q.Objective.Count or 1))
+end
+elseif v then
+q.Mobs[u.Objective.Mob]=true
+table.insert(q.Labels,("%s %s/%d"):format(u.Name,tostring(t),u.Objective.Count or 1))
 else
-table.insert(m.Blocked,{
-Id=o,
-Name=q and q.Name or o,
-Reason=s,
-CanCancel=q~=nil and not q.Outside,
+table.insert(q.Blocked,{
+Id=s,
+Name=u and u.Name or s,
+Reason=w,
+CanCancel=u~=nil and not u.Outside,
 })
 end
 end
-return m
+return q
 end
-function g:TakeBatch(l,m)
-local n=self.App
-local o=math.clamp(self.Settings.MaxQuests,1,n.Game.Quests.MaxActive)-m.Slots
-if o<=0 then
-local p=m.Blocked[1]
-self:SetStatus("Quest slots full. %s: %s",p.Name,p.Reason)
+function h:VisitNow(p)
+if not self.App.Mover:Navigates()or not p.Visit then
+return p.Visit
+end
+local q,r=self.App.World,table.clone(p.Visits)
+for s in p.Mobs do
+local t=q:Areas(s)[1]
+if t then
+table.insert(r,{Position=t,Distance=q:Distance(t),Mob=s})
+end
+end
+local s=g.First(r)
+return not s.Mob and s or nil
+end
+function h:State()
+local p=self.App
+if not self.Enabled or p.Body.Holder~=self then
+return"Idle"
+elseif p.Mover.Yielding then
+return"Cancelled (you are moving)"
+elseif not p.Game:Character()or p.Fighter.Resting or p.Mover.Hop then
+return"Recover"
+elseif p.Loot:HasChest()then
+return"TurnIn"
+end
+local q=p.Mover.Target and p.Mover.Target()
+if q and p.Mover:DistanceTo(q)<=m then
+return"Combat"
+elseif p.Mover.Navigator.Stuck>0 then
+return"Recover"
+elseif q then
+return"Travel"
+elseif p.Mover.Goal then
+return"Travel"
+end
+return self.Phase or"SelectObjective"
+end
+function h:Progress()
+local p={}
+for q,r in self.App.Data:ActiveQuests()do
+table.insert(p,q.."="..tostring(r))
+end
+table.sort(p)
+return table.concat(p,";")
+end
+function h:Fight(p,q,r,s)
+local t=self:Progress()
+local u=d.Fight(self,p,q,r,s)
+if u=="Killed"and self.App.Mover:Navigates()then
+self.Phase="Verify"
+local v=os.clock()+k
+while r()and self:Progress()==t and os.clock()<v do
+task.wait(0.1)
+end
+self.Uncounted=self:Progress()==t and(self.Uncounted or 0)+1 or 0
+if self.Uncounted==l then
+warn("[Ascendia] the server did not count the last",l,"kills:",q)
+end
+self.Phase=nil
+end
+return u
+end
+function h:TakeBatch(p,q)
+local r=self.App
+local s=math.clamp(self.Settings.MaxQuests,1,r.Game.Quests.MaxActive)-q.Slots
+if s<=0 then
+local t=q.Blocked[1]
+self:SetStatus("Quest slots full. %s: %s",t.Name,t.Reason)
 return 3
 end
 if self.Oasis.Available then
-local p,q=self.Oasis:Progress()
-local r=p>=i and#self:Candidates()>=o
-if not r and self.Oasis:AskNext(function()
-self:SetStatus("Asking around the Oasis for quests (%d/%d)",p,q)
-return l()and not self:MustYield()
+local t,u=self.Oasis:Progress()
+local v=t>=j and#self:Candidates()>=s
+if not v and self.Oasis:AskNext(function()
+self:SetStatus("Asking around the Oasis for quests (%d/%d)",t,u)
+return p()and not self:MustYield()
 end)then
 return 0
 end
 end
-local p=self:Candidates()
-if#p==0 then
-self:SetStatus("No matching quest. New board in %ds",n.Game.Quests.SecondsLeft(n.Game:Now()))
+local t=self:Candidates()
+if#t==0 then
+self:SetStatus("No matching quest. New board in %ds",r.Game.Quests.SecondsLeft(r.Game:Now()))
 return 5
 end
-local q=table.move(p,1,math.min(o,#p),1,{})
-table.sort(q,function(r,s)
-return n.Mover:DistanceTo(r.Position)<n.Mover:DistanceTo(s.Position)
+local u=r.Mover:Navigates()and g.Bundle(t,s,function(u)
+return r.Mover:Seconds(u)
+end)or table.move(t,1,math.min(s,#t),1,{})
+table.sort(u,function(v,w)
+return r.Mover:DistanceTo(v.Position)<r.Mover:DistanceTo(w.Position)
 end)
-for _,s in q do
-if not l()or self:MustYield()then
+for _,w in u do
+if not p()or self:MustYield()then
 return
 end
-self:SetStatus("Taking quest: %s",s.Name)
-if s.Giver or n.Mover:DistanceTo(s.Position)<=h+2 or n.Travel:GoTo(s.Position,h,l)then
-local t=s.Giver and self.Oasis:Accept(s.Giver,l)or self:Take(s.Id)
-if not t.ok and l()then
-self.Refused[s.Id..s.Window]=true
-warn("[Ascendia] quest refused:",s.Id,t.message)
+self:SetStatus("Taking quest: %s",w.Name)
+if w.Giver or r.Mover:DistanceTo(w.Position)<=i+2 or r.Travel:GoTo(w.Position,i,p)then
+local x=w.Giver and self.Oasis:Accept(w.Giver,p)or self:Take(w.Id)
+if not x.ok and p()then
+self.Refused[w.Id..w.Window]=true
+warn("[Ascendia] quest refused:",w.Id,x.message)
 end
 task.wait(0.4)
 end
 end
-n.Travel:SettleHere(l)
+r.Travel:SettleHere(p)
 return 0.5
 end
-function g:Take(l)
-local m
+function h:Take(p)
+local q
 for _=1,4 do
-m=self.App.Game:Request("Quests",{Action="Take",Id=l})
-if m.ok or not tostring(m.message):find("quest board")then
+q=self.App.Game:Request("Quests",{Action="Take",Id=p})
+if q.ok or not tostring(q.message):find("quest board")then
 break
 end
 task.wait(0.7)
 end
-return m
+return q
 end
-function g:Work(l)
-while l()and not self:MustYield()and self.App.Game:Character()do
-local m=self:Plan()
-if m.Visit then
-self:SetStatus("%s: heading to %s",m.Visit.Definition.Name,m.Visit.Definition.Objective.Label or"location")
-self.Visitor:Complete(m.Visit.Id,m.Visit.Definition,l)
-elseif next(m.Mobs)then
-self:Hunt(m.Mobs,table.concat(m.Labels,", "),l)
+function h:Work(p)
+while p()and not self:MustYield()and self.App.Game:Character()do
+local q=self:Plan()
+local r=self:VisitNow(q)
+if r then
+self:SetStatus("%s: heading to %s",r.Definition.Name,r.Definition.Objective.Label or"location")
+self.Phase="Interact"
+self.Visitor:Complete(r.Id,r.Definition,p)
+self.Phase=nil
+elseif next(q.Mobs)then
+self:Hunt(q.Mobs,table.concat(q.Labels,", "),p)
 else
 return 0.1
 end
 end
 end
-function g:CancelNext(l)
+function h:CancelNext(p)
 if not self.Settings.CancelBlocked then
 return false
 end
-for _,n in l do
-if n.CanCancel and not self.Uncancellable[n.Id]then
-self:SetStatus("Cancelling %s (%s)",n.Name,n.Reason)
-if self.App.Game:Request("Quests",{Action="Abandon",Id=n.Id}).ok then
+for _,r in p do
+if r.CanCancel and not self.Uncancellable[r.Id]then
+self:SetStatus("Cancelling %s (%s)",r.Name,r.Reason)
+if self.App.Game:Request("Quests",{Action="Abandon",Id=r.Id}).ok then
 return true
 end
-self.Uncancellable[n.Id]=true
+self.Uncancellable[r.Id]=true
 end
 end
 return false
 end
-function g:CancelAll()
-for l in self.App.Data:ActiveQuests()do
-self.App.Game:Request("Quests",{Action="Abandon",Id=l})
+function h:CancelAll()
+for p in self.App.Data:ActiveQuests()do
+self.App.Game:Request("Quests",{Action="Abandon",Id=p})
 end
 end
-return g
+return h
 end
 a["Features/AutoCraft"]=function()
 local d=c("Features/Feature")
@@ -8248,6 +8932,7 @@ U.AscendiaOnline:Destroy()
 end
 local V={}
 V.__index=V
+local W=8
 function V.new()
 local self=setmetatable({Running=true},V)
 self.Config=f.new()
@@ -8259,19 +8944,22 @@ UsePowers=true,Powers={},FormWhen=z.When[1],GaugePercent=50,
 self.Game=d.new()
 self.Data=e.new(self.Game)
 self.Body=g.new()
-self.Movement=self.Config:Section("Movement",{Mode=B.Movements[1],UseMount=true,MountFrom=150})
+self.Movement=self.Config:Section("Movement",{Mode=B.Movements[1],UseMount=true,MountFrom=150,PauseOnInput=true})
 f.Choice(self.Movement,"Mode",B.Movements)
 self.Mover=h.new(self.Game,self.CombatSettings,self.Movement)
 self.Mover.NavigateWhen=function()
-local X=self.Body.Holder
-return self.Movement.Mode=="Sprint"and X~=nil and(X==self.Quest or X==self.MainQuest)
+local Y=self.Body.Holder
+return self.Movement.Mode=="Sprint"and Y~=nil and(Y==self.Quest or Y==self.MainQuest)
 end
 self.Arena=(workspace:GetAttribute("Floor")==3 and n or m).new(self.Game,self.Mover)
 self.Breath=o.new(self.Game,self.Body,self.Mover)
-local X=workspace:GetAttribute("Floor")==2
-self.Tower=(X and v or u).new(self.Game,self.Mover)
+local Y=workspace:GetAttribute("Floor")==2
+self.Tower=(Y and v or u).new(self.Game,self.Mover)
 self.Gates=k.new(self.Game)
 self.World=i.new(self.Game,self.CombatSettings,self.Arena,self.Tower,self.Gates)
+self.Mover.Navigator.Regions.Dangers=function()
+return self.World:Dangers(self.Data:Level()+W)
+end
 self.Places=j.new(self.Game,self.Config,self.Gates)
 self.Travel=l.new(self.Game,self.Data,self.Mover,self.World,self.Places,
 self.Config:Section("Travel",{FastTravel=true,AutoHome=true}))
@@ -8323,9 +9011,9 @@ self.Tutorial=H.new(self)
 self.MainQuest=F.new(self,{})
 self.Beacon=G.new(self,{})
 self.Farm=I.new(self,self.Config:Section("Farm",{Mobs={},KillLimit=0}))
-local Y=X and K or J
-self.TowerRun=Y.new(self,self.Config:Section(X and"Sanctuary"or"Tower",{
-Bosses=table.clone(Y.Bosses),Enemies=table.clone(Y.Enemies),KillLimit=0,AttuneGate=false,
+local Z=Y and K or J
+self.TowerRun=Z.new(self,self.Config:Section(Y and"Sanctuary"or"Tower",{
+Bosses=table.clone(Z.Bosses),Enemies=table.clone(Z.Enemies),KillLimit=0,AttuneGate=false,
 }))
 self.WorldBoss=L.new(self,
 (workspace:GetAttribute("Floor")or 1)==1 and self.Config:Section("WorldBoss1",{MinLevel=45,LeaveWhenCredited=false})
@@ -8349,320 +9037,324 @@ self.FormUser:Start()
 return self
 end
 function V:Capture()
-local X={}
-for _,Z in{self.Krampus,self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Mastery,self.Quest}do
-if Z.Enabled then
-table.insert(X,Z.Name)
+local Y={}
+for _,aa in{self.Krampus,self.WorldBoss,self.TowerRun,self.Farm,self.MainQuest,self.Beacon,self.Equip,self.Mastery,self.Quest}do
+if aa.Enabled then
+table.insert(Y,aa.Name)
 end
 end
-return{Features=X,Parry=self.Threats.Enabled,FarmCount=self.Farm.Count or 0,TowerCount=self.TowerRun.Count or 0}
+return{Features=Y,Parry=self.Threats.Enabled,FarmCount=self.Farm.Count or 0,TowerCount=self.TowerRun.Count or 0}
 end
-function V:Resume(X)
-if X.Parry then
+function V:Resume(Y)
+if Y.Parry then
 self.Threats:SetEnabled(true)
 self.RenderParry(true)
 end
-for _,Z in self.Features do
-if table.find(X.Features,Z.Name)then
-Z:Start()
+for _,aa in self.Features do
+if table.find(Y.Features,aa.Name)then
+aa:Start()
 end
 end
 if self.Farm.Enabled then
-self.Farm.Count=X.FarmCount
+self.Farm.Count=Y.FarmCount
 end
 if self.TowerRun.Enabled then
-self.TowerRun.Count=X.TowerCount
+self.TowerRun.Count=Y.TowerCount
 end
 end
-local function W(X,Y)
+local function X(Y,Z)
 return function()
-local Z={}
-for _,ab in X do
-table.insert(Z,{Value=ab,Text=Y and Y(ab)or ab})
+local aa={}
+for _,ac in Y do
+table.insert(aa,{Value=ac,Text=Z and Z(ac)or ac})
 end
-return Z
+return aa
 end
 end
-function V:FeatureSwitch(Y)
-Y.OnChanged=self.Window:Switch(Y.Name,false,function(Z)
-if Z then
-Y:Start()
+function V:FeatureSwitch(Z)
+Z.OnChanged=self.Window:Switch(Z.Name,false,function(aa)
+if aa then
+Z:Start()
 else
-Y:Stop()
+Z:Stop()
 end
 end)
 self.Window:Status(function()
-return"Status: "..Y.Status
+return"Status: "..Z.Status
 end)
 end
 function V:BossTimers()
-local Y={}
-for _,aa in self.World:Bosses()do
-local ab=self.Game:MobData(aa.Id)
-table.insert(Y,("%s Lv %d: %s"):format(ab and ab.displayName or aa.Id,aa.Level,
-aa.Ready and"alive"or aa.Seconds>0 and("respawns in %ds"):format(aa.Seconds)or"not here"))
+local Z={}
+for _,ab in self.World:Bosses()do
+local ac=self.Game:MobData(ab.Id)
+table.insert(Z,("%s Lv %d: %s"):format(ac and ac.displayName or ab.Id,ab.Level,
+ab.Ready and"alive"or ab.Seconds>0 and("respawns in %ds"):format(ab.Seconds)or"not here"))
 end
-return#Y>0 and table.concat(Y,"\n")or"No boss in reach"
+return#Z>0 and table.concat(Z,"\n")or"No boss in reach"
 end
-function V:BuildTowerPage(Y)
+function V:BuildTowerPage(Z)
 self:FeatureSwitch(self.TowerRun)
-Y:Status(function()
+Z:Status(function()
 return self.TowerRun:BossStatus()
 end)
-local Z=self.TowerRun.Settings
-local function aa(ab)
-local ac=self.Game:MobData(ab)
-return("%s  Lv %d"):format(ac.displayName or ab,ac.level or 0)
+local aa=self.TowerRun.Settings
+local function ab(ac)
+local ad=self.Game:MobData(ac)
+return("%s  Lv %d"):format(ad.displayName or ac,ad.level or 0)
 end
-Y:Dropdown("Bosses",Z,"Bosses",W(self.TowerRun.Bosses,aa),true)
-Y:Dropdown("Also fight",Z,"Enemies",W(self.TowerRun.Enemies,aa),true)
-Y:Number("Stop after boss kills (0 = never)",Z,"KillLimit",0,100000)
-Y:Toggle("Attune World Gate after "..self.TowerRun.FinalBoss,Z,"AttuneGate")
+Z:Dropdown("Bosses",aa,"Bosses",X(self.TowerRun.Bosses,ab),true)
+Z:Dropdown("Also fight",aa,"Enemies",X(self.TowerRun.Enemies,ab),true)
+Z:Number("Stop after boss kills (0 = never)",aa,"KillLimit",0,100000)
+Z:Toggle("Attune World Gate after "..self.TowerRun.FinalBoss,aa,"AttuneGate")
 end
 function V:BuildWindow()
-local Y=T.new("Ascendia Online",function()
+local Z=T.new("Ascendia Online",function()
 self:Destroy()
 end,function()
 self.Config:Save()
 self.Performance:Apply()
 end)
-self.Window=Y
-local function Z()
+self.Window=Z
+local function aa()
 return N.WeaponOptions(self)
 end
-Y:Page("Quest")
+Z:Page("Quest")
 self:FeatureSwitch(self.MainQuest)
 self:FeatureSwitch(self.Quest)
-Y:Title("Movement for both quest features")
-Y:Dropdown("Movement",self.Movement,"Mode",W(B.Movements))
-Y:Toggle("Sprint: ride a mount when far",self.Movement,"UseMount")
-Y:Number("Sprint: mount from (studs)",self.Movement,"MountFrom",60,2000)
-Y:Status(function()
+Z:Title("Movement for both quest features")
+Z:Dropdown("Movement",self.Movement,"Mode",X(B.Movements))
+Z:Toggle("Sprint: ride a mount when far",self.Movement,"UseMount")
+Z:Number("Sprint: mount from (studs)",self.Movement,"MountFrom",60,2000)
+Z:Toggle("Sprint: pause while I move",self.Movement,"PauseOnInput")
+Z:Status(function()
 return self.Mover:TravelStatus()
 end)
-Y:Title("Quest choices")
-local aa=self.Quest.Settings
-Y:Dropdown("Quest rarity",aa,"Tiers",W(B.Tiers,function(ab)
-return B.TierLabel(self,ab)
+Z:Status(function()
+return"Auto Quest: "..self.Quest:State()
+end)
+Z:Title("Quest choices")
+local ab=self.Quest.Settings
+Z:Dropdown("Quest rarity",ab,"Tiers",X(B.Tiers,function(ac)
+return B.TierLabel(self,ac)
 end),true)
-Y:Dropdown("Best value by",aa,"Goal",W(B.Goals))
-Y:Number("Quests at once",aa,"MaxQuests",1,3)
-Y:Number("Levels above mine",aa,"LevelTolerance",0,50)
-Y:Toggle("Include miniboss quests",aa,"Minibosses")
-Y:Toggle("Cancel impossible quests",aa,"CancelBlocked")
-Y:Button("Active quests","Cancel all",function()
+Z:Dropdown("Best value by",ab,"Goal",X(B.Goals))
+Z:Number("Quests at once",ab,"MaxQuests",1,3)
+Z:Number("Levels above mine",ab,"LevelTolerance",0,50)
+Z:Toggle("Include miniboss quests",ab,"Minibosses")
+Z:Toggle("Cancel impossible quests",ab,"CancelBlocked")
+Z:Button("Active quests","Cancel all",function()
 self.Quest:CancelAll()
 end,true)
-Y:Title("Travel")
+Z:Title("Travel")
 self:FeatureSwitch(self.Beacon)
-Y:Toggle("Fast travel (free trips only)",self.Travel.Settings,"FastTravel")
-Y:Toggle("Set spawn at quest beacon",self.Travel.Settings,"AutoHome")
-Y:Page("Farm")
+Z:Toggle("Fast travel (free trips only)",self.Travel.Settings,"FastTravel")
+Z:Toggle("Set spawn at quest beacon",self.Travel.Settings,"AutoHome")
+Z:Page("Farm")
 self:FeatureSwitch(self.Farm)
-local ab=self.Farm.Settings
-Y:Dropdown("Mobs",ab,"Mobs",function()
+local ac=self.Farm.Settings
+Z:Dropdown("Mobs",ac,"Mobs",function()
 return I.Options(self)
 end,true)
-Y:Number("Stop after kills (0 = never)",ab,"KillLimit",0,100000)
-Y:Title("World boss")
+Z:Number("Stop after kills (0 = never)",ac,"KillLimit",0,100000)
+Z:Title("World boss")
 self:FeatureSwitch(self.WorldBoss)
-Y:Number("Join from my level",self.WorldBoss.Settings,"MinLevel",1,200)
-Y:Toggle("Leave once reward is secured",self.WorldBoss.Settings,"LeaveWhenCredited")
-Y:Title("Boss timers")
-Y:Status(function()
+Z:Number("Join from my level",self.WorldBoss.Settings,"MinLevel",1,200)
+Z:Toggle("Leave once reward is secured",self.WorldBoss.Settings,"LeaveWhenCredited")
+Z:Title("Boss timers")
+Z:Status(function()
 return self:BossTimers()
 end)
-Y:Page("Tower")
+Z:Page("Tower")
 if workspace:GetAttribute("Floor")==M.Floor then
-Y:Status(function()
+Z:Status(function()
 return"There is no tower on the event floor."
 end)
 elseif workspace:GetAttribute("Floor")==3 then
-Y:Status(function()
+Z:Status(function()
 return"The Last Sun Dungeon (Lv 145+) and the Hades Dungeon (Lv 164+) are not automated yet."
 end)
 else
-self:BuildTowerPage(Y)
+self:BuildTowerPage(Z)
 end
-Y:Page("Event")
-Y:Title("Christmas: Krampus")
+Z:Page("Event")
+Z:Title("Christmas: Krampus")
 self:FeatureSwitch(self.Krampus)
-Y:Status(function()
+Z:Status(function()
 return self.Krampus:Summary()
 end)
-Y:Number("Stop after rewards (0 = never)",self.Krampus.Settings,"KillLimit",0,100000)
-Y:Title("Candy Shop")
-Y:Dropdown("Buy when affordable",self.Krampus.Settings,"Buy",function()
+Z:Number("Stop after rewards (0 = never)",self.Krampus.Settings,"KillLimit",0,100000)
+Z:Title("Candy Shop")
+Z:Dropdown("Buy when affordable",self.Krampus.Settings,"Buy",function()
 return self.Krampus:ShopOptions()
 end,true,"Nothing")
-Y:Page("Combat")
-local ac=self.CombatSettings
-self.RenderParry=Y:Switch("Auto Parry / Evade",false,function(ad)
-self.Threats:SetEnabled(ad)
+Z:Page("Combat")
+local ad=self.CombatSettings
+self.RenderParry=Z:Switch("Auto Parry / Evade",false,function(ae)
+self.Threats:SetEnabled(ae)
 end)
-Y:Status(function()
+Z:Status(function()
 return("Parries: %d  |  Evades: %d  |  Skills: %d  |  Kills: %d"):format(
 self.Threats.Parries,self.Threats.Evades,self.SkillUser.Casts,self.Fighter.Kills)
 end)
-Y:Dropdown("Attack style",ac,"AttackStyle",W(y.Styles))
-Y:Dropdown("Skills to use",ac,"Skills",function()
+Z:Dropdown("Attack style",ad,"AttackStyle",X(y.Styles))
+Z:Dropdown("Skills to use",ad,"Skills",function()
 return self.SkillUser:Options()
 end,true,"All")
-Y:Title("Race & lineage")
-Y:Toggle("Use race & lineage skills",ac,"UsePowers")
-Y:Dropdown("Race & lineage skills to use",ac,"Powers",function()
-local ad=self.SkillUser:Options(true)
-for _,af in self.FormUser:Options()do
-table.insert(ad,af)
+Z:Title("Race & lineage")
+Z:Toggle("Use race & lineage skills",ad,"UsePowers")
+Z:Dropdown("Race & lineage skills to use",ad,"Powers",function()
+local ae=self.SkillUser:Options(true)
+for _,ag in self.FormUser:Options()do
+table.insert(ae,ag)
 end
-table.sort(ad,function(ae,af)
-return ae.Text<af.Text
+table.sort(ae,function(af,ag)
+return af.Text<ag.Text
 end)
-return ad
+return ae
 end,true,"All")
-Y:Dropdown("Turn on gauge forms",ac,"FormWhen",W(z.When))
-Y:Number("Turn on at gauge % or more",ac,"GaugePercent",5,100)
-Y:Status(function()
+Z:Dropdown("Turn on gauge forms",ad,"FormWhen",X(z.When))
+Z:Number("Turn on at gauge % or more",ad,"GaugePercent",5,100)
+Z:Status(function()
 return self.FormUser:Summary()
 end)
-Y:Title("Defense")
-Y:Number("Keep stamina for parry %",ac,"StaminaReserve",0,90)
-Y:Dropdown("Defense mode",ac,"Mode",W(w.Modes))
-Y:Number("Move speed",ac,"Speed",16,120)
-Y:Number("Retreat below HP %",ac,"RetreatPercent",0,80)
-Y:Number("Resume at HP %",ac,"ResumePercent",40,100)
-Y:Toggle("Avoid other players' mobs",ac,"AvoidContested")
-Y:Page("Equip")
+Z:Title("Defense")
+Z:Number("Keep stamina for parry %",ad,"StaminaReserve",0,90)
+Z:Dropdown("Defense mode",ad,"Mode",X(w.Modes))
+Z:Number("Move speed",ad,"Speed",16,120)
+Z:Number("Retreat below HP %",ad,"RetreatPercent",0,80)
+Z:Number("Resume at HP %",ad,"ResumePercent",40,100)
+Z:Toggle("Avoid other players' mobs",ad,"AvoidContested")
+Z:Page("Equip")
 self:FeatureSwitch(self.Equip)
-local ad=self.Equip.Settings
-Y:Toggle("Weapon",ad,"Weapon")
-Y:Toggle("Armor",ad,"Armor")
-Y:Toggle("Accessories",ad,"Accessories")
-Y:Dropdown("Weapon types",ad,"Classes",function()
+local ae=self.Equip.Settings
+Z:Toggle("Weapon",ae,"Weapon")
+Z:Toggle("Armor",ae,"Armor")
+Z:Toggle("Accessories",ae,"Accessories")
+Z:Dropdown("Weapon types",ae,"Classes",function()
 return D.ClassOptions(self)
 end,true,"All")
-Y:Toggle("Allow bows (needs arrows)",ad,"AllowBows")
-Y:Dropdown("Accessory priority",ad,"AccessoryGoal",W(D.AccessoryGoals))
-Y:Page("Mastery")
+Z:Toggle("Allow bows (needs arrows)",ae,"AllowBows")
+Z:Dropdown("Accessory priority",ae,"AccessoryGoal",X(D.AccessoryGoals))
+Z:Page("Mastery")
 self:FeatureSwitch(self.Mastery)
-local ae=self.Mastery.Settings
-Y:Status(function()
+local af=self.Mastery.Settings
+Z:Status(function()
 return self.Mastery:Summary()
 end)
-Y:Dropdown("Skill trees",ae,"Trees",W(E.Categories),true)
-Y:Dropdown("Choose by",ae,"Goal",W(E.Goals))
-Y:Dropdown("Shared points go first to",ae,"SharedFirst",W(E.SharedFirst))
-Y:Number("Keep at least (Marks)",ae,"KeepMarks",0,10000000)
-Y:Toggle("Use Moonstones and rare materials",ae,"UseRare")
-Y:Page("Craft")
+Z:Dropdown("Skill trees",af,"Trees",X(E.Categories),true)
+Z:Dropdown("Choose by",af,"Goal",X(E.Goals))
+Z:Dropdown("Shared points go first to",af,"SharedFirst",X(E.SharedFirst))
+Z:Number("Keep at least (Marks)",af,"KeepMarks",0,10000000)
+Z:Toggle("Use Moonstones and rare materials",af,"UseRare")
+Z:Page("Craft")
 self:FeatureSwitch(self.Craft)
-local af=self.Craft.Settings
-Y:Dropdown("Items",af,"Items",function()
+local ag=self.Craft.Settings
+Z:Dropdown("Items",ag,"Items",function()
 return C.Options(self)
 end,true)
-Y:Number("Amount per item",af,"Amount",1,100)
-Y:Toggle("Buy materials at merchant",af,"BuyMaterials")
-Y:Toggle("Allow boss farming",af,"FarmBosses")
-Y:Number("Mob levels above mine",af,"LevelTolerance",0,50)
-Y:Page("Upgrade")
+Z:Number("Amount per item",ag,"Amount",1,100)
+Z:Toggle("Buy materials at merchant",ag,"BuyMaterials")
+Z:Toggle("Allow boss farming",ag,"FarmBosses")
+Z:Number("Mob levels above mine",ag,"LevelTolerance",0,50)
+Z:Page("Upgrade")
 self:FeatureSwitch(self.Upgrade)
-local ag=self.Upgrade.Settings
-Y:Dropdown("Weapons",ag,"Weapons",Z,true)
-Y:Number("Attempts per weapon",ag,"Attempts",1,500)
-Y:Number("Stop at level +",ag,"TargetLevel",1,self.Game.Upgrades.MaxLevel)
-Y:Number("Keep at least (Marks)",ag,"KeepMarks",0,10000000)
-Y:Page("Merge")
+local ah=self.Upgrade.Settings
+Z:Dropdown("Weapons",ah,"Weapons",aa,true)
+Z:Number("Attempts per weapon",ah,"Attempts",1,500)
+Z:Number("Stop at level +",ah,"TargetLevel",1,self.Game.Upgrades.MaxLevel)
+Z:Number("Keep at least (Marks)",ah,"KeepMarks",0,10000000)
+Z:Page("Merge")
 self:FeatureSwitch(self.Merge)
-local ah=self.Merge.Settings
-Y:Dropdown("Base weapons",ah,"Weapons",Z,true)
-Y:Number("Number of merges",ah,"Times",1,100)
-Y:Number("Stop at merge tier",ah,"TargetMerge",1,self.Game.Upgrades.MaxMerge)
-Y:Page("Dismantle")
+local ai=self.Merge.Settings
+Z:Dropdown("Base weapons",ai,"Weapons",aa,true)
+Z:Number("Number of merges",ai,"Times",1,100)
+Z:Number("Stop at merge tier",ai,"TargetMerge",1,self.Game.Upgrades.MaxMerge)
+Z:Page("Dismantle")
 self:FeatureSwitch(self.Dismantle)
-local ai=self.Dismantle.Settings
-Y:Status(function()
+local aj=self.Dismantle.Settings
+Z:Status(function()
 return"Permanent! Will destroy: "..self.Dismantle:Preview()
 end)
-Y:Dropdown("Specific weapons",ai,"Weapons",Z,true)
-Y:Dropdown("Or by rarity",ai,"Rarities",W(self.Game.Rarities.Order),true)
-Y:Number("By rarity: max quality %",ai,"MaxQuality",0,100)
-Y:Number("By rarity: max level +",ai,"MaxLevel",0,20)
-Y:Number("How many",ai,"Times",1,500)
-Y:Number("Keep at least (Marks)",ai,"KeepMarks",0,10000000)
-Y:Page("Reroll")
+Z:Dropdown("Specific weapons",aj,"Weapons",aa,true)
+Z:Dropdown("Or by rarity",aj,"Rarities",X(self.Game.Rarities.Order),true)
+Z:Number("By rarity: max quality %",aj,"MaxQuality",0,100)
+Z:Number("By rarity: max level +",aj,"MaxLevel",0,20)
+Z:Number("How many",aj,"Times",1,500)
+Z:Number("Keep at least (Marks)",aj,"KeepMarks",0,10000000)
+Z:Page("Reroll")
 self:FeatureSwitch(self.Reroll)
-local aj=self.Reroll.Settings
-Y:Dropdown("Weapons",aj,"Weapons",Z,true)
-Y:Number("Attempts per weapon",aj,"Attempts",1,500)
-Y:Number("Target quality %",aj,"TargetQuality",1,100)
-Y:Number("Keep at least (Crowns)",aj,"KeepCrowns",0,1000000)
-Y:Page("Spin")
+local ak=self.Reroll.Settings
+Z:Dropdown("Weapons",ak,"Weapons",aa,true)
+Z:Number("Attempts per weapon",ak,"Attempts",1,500)
+Z:Number("Target quality %",ak,"TargetQuality",1,100)
+Z:Number("Keep at least (Crowns)",ak,"KeepCrowns",0,1000000)
+Z:Page("Spin")
 self:FeatureSwitch(self.Spin)
-Y:Status(function()
+Z:Status(function()
 return self.Spin:Summary()
 end)
-local ak=self.Spin.Settings
-Y:Dropdown("Spin",ak,"Kinds",W(S.Kinds),true)
-Y:Dropdown("Stop at",ak,"Rarity",W(S.Rarities,function(al)
-return al.." or better"
+local al=self.Spin.Settings
+Z:Dropdown("Spin",al,"Kinds",X(S.Kinds),true)
+Z:Dropdown("Stop at",al,"Rarity",X(S.Rarities,function(am)
+return am.." or better"
 end))
-Y:Title("Only stop at these (overrides rarity)")
-for _,am in S.Kinds do
-Y:Dropdown(am,ak,am,function()
-return self.Spin:Options(am)
+Z:Title("Only stop at these (overrides rarity)")
+for _,an in S.Kinds do
+Z:Dropdown(an,al,an,function()
+return self.Spin:Options(an)
 end,true,"By rarity")
 end
-Y:Title("Safety")
-Y:Dropdown("May replace a Legendary or better",ak,"Replace",W(S.Kinds),true,"Never")
-Y:Number("Keep at least (spins of each)",ak,"KeepSpins",0,100)
-Y:Page("Codes")
-local al=self.Codes
-Y:Toggle("Redeem new codes automatically",al.Settings,"Auto")
-Y:Toggle("Include timed boosts (start at once)",al.Settings,"IncludeBoosts")
-Y:Button("Unused codes","Redeem all",function()
-task.spawn(al.RedeemAll,al)
+Z:Title("Safety")
+Z:Dropdown("May replace a Legendary or better",al,"Replace",X(S.Kinds),true,"Never")
+Z:Number("Keep at least (spins of each)",al,"KeepSpins",0,100)
+Z:Page("Codes")
+local am=self.Codes
+Z:Toggle("Redeem new codes automatically",am.Settings,"Auto")
+Z:Toggle("Include timed boosts (start at once)",am.Settings,"IncludeBoosts")
+Z:Button("Unused codes","Redeem all",function()
+task.spawn(am.RedeemAll,am)
 end)
-Y:Status(function()
-return al:Status()
-end)
-Y:Page("Performance")
-local am=self.Performance
-Y:Status(function()
+Z:Status(function()
 return am:Status()
 end)
-Y:Toggle("Limit FPS",am.Settings,"LimitFps")
-Y:Number("Max FPS",am.Settings,"MaxFps",15,120)
-Y:Toggle("Hide effects and particles",am.Settings,"HideEffects")
-Y:Toggle("No shadows and lights",am.Settings,"NoShadows")
-Y:Toggle("Plain materials",am.Settings,"SimpleMaterials")
-Y:Toggle("Hide textures and decals",am.Settings,"HideTextures")
-Y:Toggle("Turn off 3D view (for AFK)",am.Settings,"NoRendering")
-Y:Page("Session")
-Y:Status(t.Status)
-local an=self.Session
-Y:Toggle("Anti AFK (send input when idle)",an.Settings,"SendInput")
-Y:Status(function()
-return an:InputStatus()
+Z:Page("Performance")
+local an=self.Performance
+Z:Status(function()
+return an:Status()
 end)
-local ao=Y:Switch("Anti AFK backup (rejoin before idle kick)",an:AntiAfk(),function(ao)
-an:SetAntiAfk(ao)
+Z:Toggle("Limit FPS",an.Settings,"LimitFps")
+Z:Number("Max FPS",an.Settings,"MaxFps",15,120)
+Z:Toggle("Hide effects and particles",an.Settings,"HideEffects")
+Z:Toggle("No shadows and lights",an.Settings,"NoShadows")
+Z:Toggle("Plain materials",an.Settings,"SimpleMaterials")
+Z:Toggle("Hide textures and decals",an.Settings,"HideTextures")
+Z:Toggle("Turn off 3D view (for AFK)",an.Settings,"NoRendering")
+Z:Page("Session")
+Z:Status(t.Status)
+local ao=self.Session
+Z:Toggle("Anti AFK (send input when idle)",ao.Settings,"SendInput")
+Z:Status(function()
+return ao:InputStatus()
 end)
-Y:Connect(self.Game.Player:GetAttributeChangedSignal("AutoRejoin"),function()
-ao(an:AntiAfk())
+local ap=Z:Switch("Anti AFK backup (rejoin before idle kick)",ao:AntiAfk(),function(ap)
+ao:SetAntiAfk(ap)
 end)
-Y:Toggle("Resume features after rejoin",an.Settings,"Resume")
-Y:Status(function()
-return"Status: "..an:Status()
+Z:Connect(self.Game.Player:GetAttributeChangedSignal("AutoRejoin"),function()
+ap(ao:AntiAfk())
 end)
-Y:Title("Quietest server on this floor")
-Y:Status(function()
+Z:Toggle("Resume features after rejoin",ao.Settings,"Resume")
+Z:Status(function()
+return"Status: "..ao:Status()
+end)
+Z:Title("Quietest server on this floor")
+Z:Status(function()
 return self.ServerHop:Summary()
 end)
 self:FeatureSwitch(self.ServerHop)
-Y:Number("Highest ping in ms (0 = any)",self.ServerHop.Settings,"MaxPing",0,1000)
+Z:Number("Highest ping in ms (0 = any)",self.ServerHop.Settings,"MaxPing",0,1000)
 task.spawn(function()
 while self.Running do
-Y:Refresh()
+Z:Refresh()
 task.wait(0.3)
 end
 end)
@@ -8672,8 +9364,8 @@ if not self.Running then
 return
 end
 self.Running=false
-for _,Z in self.Features do
-Z:Stop()
+for _,aa in self.Features do
+aa:Stop()
 end
 self.WorldBoss:Destroy()
 self.Krampus:Destroy()
@@ -8689,12 +9381,12 @@ self.Mover:Destroy()
 self.Window:Destroy()
 U.AscendiaOnline=nil
 end
-local X,Y=pcall(V.new)
-if not X then
-t.Notify("Could not start: "..tostring(Y))
+local Y,Z=pcall(V.new)
+if not Y then
+t.Notify("Could not start: "..tostring(Z))
 return
 end
-U.AscendiaOnline=Y
+U.AscendiaOnline=Z
 if U.AscendiaResume then
 U.AscendiaOnline:Resume(U.AscendiaResume)
 U.AscendiaResume=nil
