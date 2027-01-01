@@ -39,6 +39,8 @@ self.Menu=self:Load(k.Menu)
 self.Settings=self:Load(k.Settings)
 self.Cinematic=self:Load(k.Cinematic)
 self.MountController=self:Load(k.MountController)
+local m=k:FindFirstChild("WingFlight")
+self.Wings=m and self:Load(m)or nil
 self.State=self:Load(l.StateService)
 self.NetRay=self:Load(l.NetRay)
 return self
@@ -470,7 +472,9 @@ if self.Direction and C then
 C:Move(self.Direction)
 end
 if C and os.clock()<(self.JumpUntil or 0)then
+if self:CanJump(C)then
 C.Jump=true
+end
 end
 end
 function g:Face(B,C)
@@ -484,6 +488,10 @@ if F or self.Turned then
 self.Turned=F
 B.AutoRotate=not F
 end
+end
+function g:CanJump(B)
+local C=B.FloorMaterial
+return(self.Game.Player:GetAttribute("Wings")or 0)<=0 or C~=Enum.Material.Air and C~=Enum.Material.Water
 end
 function g:Jump()
 if os.clock()-(self.JumpUntil or 0)>y then
@@ -1660,39 +1668,57 @@ local i=30
 local j=45
 local k=16
 local l=5
-local m,n=15,300
-local o=8
-local p=45
-local q,r=2.5,8
-local s,t=30,45
-local u=0.4
-local v,w=14,1.6
-local x=26
-local y="AscendiaFlight"
-function e.new(z,A,B)
+local m,n=3,1
+local o,p=15,300
+local q=8
+local r=45
+local s,t=2.5,8
+local u,v=30,45
+local w=0.4
+local x,y=14,1.6
+local z=26
+local A="AscendiaFlight"
+function e.new(B,C,D)
 local self=setmetatable({
-Game=z,Mover=A,Settings=B,
+Game=B,Mover=C,Settings=D,
 Forbidden=nil,
 RetryAt=0,ToggledAt= -math.huge,Failures=0,Rides=0,
 },e)
-self.Bind=y..os.clock()
+self.Bind=A..os.clock()
 self.Bound=pcall(d.BindToRenderStep,d,self.Bind,Enum.RenderPriority.Camera.Value+2,function()
 self:HoldCamera()
 end)
 return self
 end
 function e:Riding()
-local A=self.Game:Character()
-return A~=nil and A:GetAttribute("Mounted")==true
+local C=self.Game:Character()
+return C~=nil and C:GetAttribute("Mounted")==true and not self:Winged()
+end
+function e:Winged()
+local C=self.Game:Character()
+return C~=nil and C:GetAttribute("WingFlying")~=nil
+end
+function e:FoldWings()
+if not self:Winged()then
+self.FoldSince=nil
+return false
+end
+local C=os.clock()
+self.FoldSince=self.FoldSince or C
+if self.Game.Wings and C-(self.FoldAt or-math.huge)>n then
+self.FoldAt=C
+pcall(self.Game.Call,self.Game,self.Game.Wings.Stop)
+end
+return C-self.FoldSince<m
 end
 function e:Busy()
 return self.CalledAt~=nil or self:Riding()
 end
 function e:Definition()
-local A=workspace:FindFirstChild("Mounts")
-for _,C in A and A:GetChildren()or{}do
-if C:GetAttribute("OwnerUserId")==self.Game.Player.UserId then
-return self.Game.Mounts.Get(C:GetAttribute("MountKind")or"")
+local C=workspace:FindFirstChild("Mounts")
+for _,E in C and C:GetChildren()or{}do
+if E:GetAttribute("OwnerUserId")==self.Game.Player.UserId then
+return self.Game.Mounts.Get(E:GetAttribute("MountKind")or"")
 end
 end
 return nil
@@ -1701,8 +1727,8 @@ function e:Flying()
 if not self:Riding()or self.Game.Player:GetAttribute("NoFlight")then
 return false
 end
-local A=self:Definition()
-return A~=nil and A.Flight~=nil and A.Flight.Only==true
+local C=self:Definition()
+return C~=nil and C.Flight~=nil and C.Flight.Only==true
 end
 function e:Available()
 return self.Settings.UseMount and self.Rides>0 and self.Failures==0
@@ -1713,131 +1739,131 @@ task.spawn(function()
 pcall(self.Game.Call,self.Game,self.Game.Skills.Cast,g)
 end)
 end
-function e:CanCall(A,B,C)
-local D=self.Game.Player
+function e:CanCall(C,D,E)
+local F=self.Game.Player
 return self.Settings.UseMount
 and not(self.Forbidden and self.Forbidden())
-and not self.Mover.Navigator.Roads:Narrow(B.Parent.HumanoidRootPart.Position,f)
-and C>=self.Settings.MountFrom
+and not self.Mover.Navigator.Roads:Narrow(D.Parent.HumanoidRootPart.Position,f)
+and E>=self.Settings.MountFrom
 and os.clock()>=self.RetryAt
-and A:GetAttribute("MountBusy")~=true
-and B.FloorMaterial~=Enum.Material.Air
-and(D:GetAttribute("CombatUntil")or 0)<=self.Game:Now()
-and D:GetAttribute("InDungeon")==nil
-and D:GetAttribute("InSanctuary")==nil
+and C:GetAttribute("MountBusy")~=true
+and D.FloorMaterial~=Enum.Material.Air
+and(F:GetAttribute("CombatUntil")or 0)<=self.Game:Now()
+and F:GetAttribute("InDungeon")==nil
+and F:GetAttribute("InSanctuary")==nil
 and self.Game:Call(self.Game.Skills.Has,g)==true
 and self.Game:Call(self.Game.Skills.GetCooldown,g)<=0
 end
 function e:Dismount()
-local A=os.clock()
+local C=os.clock()
 self.Pitch=nil
-self.LeaveSince=self.LeaveSince or A
-self.RetryAt=math.max(self.RetryAt,A+5)
-if A-self.ToggledAt>1 then
+self.LeaveSince=self.LeaveSince or C
+self.RetryAt=math.max(self.RetryAt,C+5)
+if C-self.ToggledAt>1 then
 self:Toggle()
 end
-return A-self.LeaveSince<5
+return C-self.LeaveSince<5
 end
-function e:Update(A,B,C,D,E,F)
-local G=os.clock()
-if A:GetAttribute("Mounted")~=true then
+function e:Update(C,D,E,F,G,H)
+local I=os.clock()
+if not self:Riding()then
 if self.RiddenAt then
 self.RiddenAt,self.LeaveSince,self.Pitch=nil,nil,nil
-self.RetryAt=math.max(self.RetryAt,G+5)
-elseif self.CalledAt and G-self.CalledAt>l then
+self.RetryAt=math.max(self.RetryAt,I+5)
+elseif self.CalledAt and I-self.CalledAt>l then
 self.CalledAt=nil
 self.Failures+=1
-self.RetryAt=G+(self.Failures>=2 and n or m)
-elseif not self.CalledAt and self:CanCall(A,B,E)then
-self.CalledAt=G
+self.RetryAt=I+(self.Failures>=2 and p or o)
+elseif not self.CalledAt and self:CanCall(C,D,G)then
+self.CalledAt=I
 self:Toggle()
 end
 return nil
 end
 if not self.RiddenAt then
-self.RiddenAt,self.CalledAt,self.Failures=G,nil,0
+self.RiddenAt,self.CalledAt,self.Failures=I,nil,0
 self.Rides+=1
-self.CheckFrom,self.CheckAt,self.GallopAt=C.Position,G,0
-self.HeldFrom,self.HeldAt=C.Position,G+1.5
+self.CheckFrom,self.CheckAt,self.GallopAt=E.Position,I,0
+self.HeldFrom,self.HeldAt=E.Position,I+1.5
 end
-if((C.Position-self.HeldFrom)*h).Magnitude>r then
-self.HeldFrom,self.HeldAt=C.Position,G
+if((E.Position-self.HeldFrom)*h).Magnitude>t then
+self.HeldFrom,self.HeldAt=E.Position,I
 end
-if((C.Position-self.CheckFrom)*h).Magnitude>p then
-self.CheckFrom,self.CheckAt=C.Position,G
+if((E.Position-self.CheckFrom)*h).Magnitude>r then
+self.CheckFrom,self.CheckAt=E.Position,I
 end
-local H=self:Flying()
-local I=H and self:Fly(C,D,E)or 0
-if E<=i or H and E<=j and I<=k then
+local J=self:Flying()
+local K=J and self:Fly(E,F,G)or 0
+if G<=i or J and G<=j and K<=k then
 self:Dismount()
-elseif G-self.CheckAt>o or G-self.HeldAt>q then
+elseif I-self.CheckAt>q or I-self.HeldAt>s then
 self:Dismount()
-self.RetryAt=G+30
+self.RetryAt=I+30
 else
-self:Gallop(H or F<=t and math.abs(e.Angle(C,D))<=s)
+self:Gallop(J or H<=v and math.abs(e.Angle(E,F))<=u)
 end
-return e.Reins(C,D)
+return e.Reins(E,F)
 end
-function e:Gallop(A)
-if os.clock()-self.GallopAt>=u and A~=self.Galloping or self.GallopAt==0 then
-self.GallopAt,self.Galloping=os.clock(),A
-pcall(self.Game.Call,self.Game,self.Game.MountController.SetRunning,A)
+function e:Gallop(C)
+if os.clock()-self.GallopAt>=w and C~=self.Galloping or self.GallopAt==0 then
+self.GallopAt,self.Galloping=os.clock(),C
+pcall(self.Game.Call,self.Game,self.Game.MountController.SetRunning,C)
 end
 end
-function e.Angle(z,A)
-local B,C=z.CFrame.LookVector*h,(A-z.Position)*h
-return math.deg(math.atan2(C:Dot(Vector3.new(-B.Z,0,B.X)),C:Dot(B)))
+function e.Angle(B,C)
+local D,E=B.CFrame.LookVector*h,(C-B.Position)*h
+return math.deg(math.atan2(E:Dot(Vector3.new(-D.Z,0,D.X)),E:Dot(D)))
 end
-function e.Reins(z,A)
-local B=z.CFrame.LookVector*h
-local C=(A-z.Position)*h
-if B.Magnitude<0.05 or C.Magnitude<0.5 then
+function e.Reins(B,C)
+local D=B.CFrame.LookVector*h
+local E=(C-B.Position)*h
+if D.Magnitude<0.05 or E.Magnitude<0.5 then
 return Vector3.zero
 end
-B=B.Unit
-local D=Vector3.new(-B.Z,0,B.X)
-local E=e.Angle(z,A)
-local F=math.max(math.cos(math.rad(E)),0.3)
-return(B*F+D*math.clamp(E/30,-1,1)).Unit
+D=D.Unit
+local F=Vector3.new(-D.Z,0,D.X)
+local G=e.Angle(B,C)
+local H=math.max(math.cos(math.rad(G)),0.3)
+return(D*H+F*math.clamp(G/30,-1,1)).Unit
 end
-function e:Fly(A,B,C)
-local D=A.Position
+function e:Fly(C,D,E)
+local F=C.Position
 if self.Height and os.clock()<(self.LookAt or 0)then
 return self.Height
 end
 self.LookAt=os.clock()+0.1
-local E=((B-D)*h)
-E=E.Magnitude>1 and E.Unit or A.CFrame.LookVector*h
-local F,G=nil,nil
-for _,I in{0,30,60,100}do
-if I==0 or I<C then
-local J=D+E*I
-local K=self.Mover:GroundY(J,60)
-local L=self.Game:Call(self.Game.Water.SurfaceOver,J)
-K=K and K-3 or L
-K=K and L and math.max(K,L)or K
-G=G or K
-F=K and math.max(F or K,K)or F
+local G=((D-F)*h)
+G=G.Magnitude>1 and G.Unit or C.CFrame.LookVector*h
+local H,I=nil,nil
+for _,K in{0,30,60,100}do
+if K==0 or K<E then
+local L=F+G*K
+local M=self.Mover:GroundY(L,60)
+local N=self.Game:Call(self.Game.Water.SurfaceOver,L)
+M=M and M-3 or N
+M=M and N and math.max(M,N)or M
+I=I or M
+H=M and math.max(H or M,M)or H
 end
 end
-local H=(F or D.Y-20)+math.clamp(C*0.2,12,26)
-if C>j and workspace:Raycast(D,E*math.min(70,C),self.Mover.Ray)then
-H=math.max(H,D.Y+25)
+local J=(H or F.Y-20)+math.clamp(E*0.2,12,26)
+if E>j and workspace:Raycast(F,G*math.min(70,E),self.Mover.Ray)then
+J=math.max(J,F.Y+25)
 end
-self.Pitch=math.clamp((H-D.Y)*2,-25,40)
-self.Height=D.Y-(G or D.Y)
+self.Pitch=math.clamp((J-F.Y)*2,-25,40)
+self.Height=F.Y-(I or F.Y)
 return self.Height
 end
 function e:HoldCamera()
-local _,_,C=self.Game:Character()
-if not self.Pitch or not C or not self:Riding()then
+local _,_,E=self.Game:Character()
+if not self.Pitch or not E or not self:Riding()then
 return
 end
-local D=math.rad(self.Pitch/w-v)
-local E=C.CFrame.LookVector*h
-E=E.Magnitude>0.05 and E.Unit or Vector3.zAxis
-local F=E*math.cos(D)+Vector3.new(0,math.sin(D),0)
-workspace.CurrentCamera.CFrame=CFrame.lookAlong(C.Position+Vector3.new(0,6,0)-F*x,F)
+local F=math.rad(self.Pitch/y-x)
+local G=E.CFrame.LookVector*h
+G=G.Magnitude>0.05 and G.Unit or Vector3.zAxis
+local H=G*math.cos(F)+Vector3.new(0,math.sin(F),0)
+workspace.CurrentCamera.CFrame=CFrame.lookAlong(E.Position+Vector3.new(0,6,0)-H*z,H)
 end
 function e:Yield()
 self:Rest()
@@ -2431,6 +2457,10 @@ self.Yielding=true
 self.Navigator.CheckAt=nil
 self.Walker:Release()
 self.Rider:Yield()
+return
+end
+if self.Rider:FoldWings()then
+self.Walker:Release()
 return
 end
 if not J and self.Rider.RiddenAt and self.Rider:Riding()and self.Rider:Dismount()then
@@ -3670,8 +3700,13 @@ self:SetStatus("Waiting for respawn...")
 task.wait(1)
 return false
 end
-if k.Game.Player.Character:GetAttribute("Mounted")then
 local l=k.Mover
+if not l:Navigates()and l.Rider:FoldWings()then
+self:SetStatus("Folding wings")
+task.wait(0.2)
+return false
+end
+if l.Rider:Riding()then
 if not l:Navigates()then
 if l.Rider.RiddenAt then
 l.Rider:Dismount()
